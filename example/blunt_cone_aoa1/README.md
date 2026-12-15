@@ -51,8 +51,9 @@ then set `IF_Continue_Calculate=1` in the staged configuration.
 
 ## Data Scope
 
-The example grid is 120 x 151 x 40. It differs from the 30 x 101 x 40 grid
-used for the manuscript wall-pressure comparison. Literature curves and
+The 120 x 151 x 40 configuration is retained so that the supplied eight-rank
+restart remains usable. The archived output comes from the separate 30 x 101 x 40
+nose calculation used for the manuscript wall-pressure comparison. Literature curves and
 publication plotting data are not distributed in this case.
 
 Iteration limits are research-run settings, not a short runtime guarantee.

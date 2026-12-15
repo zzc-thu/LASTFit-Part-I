@@ -16,6 +16,9 @@ and representative solver output are supplied. Run calculations in isolated dire
 | [Blunt cone at incidence](blunt_cone_aoa1/) | Steady nonlinear | 120 x 151 x 40 | 8 | None; checkpoint provided |
 | [HIFiRE-5-type elliptic cone](hifire5_acoustic/) | Nonlinear acoustic | 90 x 81 x 160 | 4 | `restart/unsteady/` to `RESU_STEADY/` |
 
+The blunt-cone output is the [30 x 101 x 40 manuscript nose field](blunt_cone_aoa1/output/).
+The grid listed above belongs to the separate runnable example.
+
 HIFiRE also includes a one-rank steady configuration with a separate grid.
 
 ## Organization
