@@ -1,4 +1,5 @@
 Module DPLUR
+  use, intrinsic :: ieee_arithmetic, only: dp_finite=>ieee_is_finite
   ! This module is used to calculate the DPLUR method
   ! In this methods, we store the diagonal terms of the Jacobian matrix
   use SF_Constant,                only: ik,rk,NumVar,dplur_sub_iter,overLAP
@@ -33,6 +34,19 @@ Module DPLUR
 
   private :: hf_pole
 contains
+
+subroutine dp_failure(op,code,i,j,k)
+  use mpi,only: MPI_Abort,MPI_Comm_rank,MPI_COMM_WORLD
+  use iso_fortran_env,only: error_unit
+  implicit none
+  character(*),intent(in)::op
+  integer,intent(in)::code,i,j,k
+  integer::rank,ierr
+  call MPI_Comm_rank(MPI_COMM_WORLD,rank,ierr)
+  write(error_unit,*) 'DPLUR failure ',op,' info,rank,local ijk ',code,rank,i,j,k
+  flush(error_unit)
+  call MPI_Abort(MPI_COMM_WORLD,1,ierr)
+end subroutine dp_failure
 
 subroutine hf_pole
   use SF_CFD_Global,only:Nz
@@ -672,16 +686,16 @@ subroutine Calculate_Us_ShockDeri
     lcl_p_inf = P_inf
     lcl_rho_inf = Rho_inf
     
-    cv_1b = 1.0_8
-    cv_2b = 1.0_8 
-    cv_3b = 1.0_8
-    cv_4b = 1.0_8
-    cv_5b = 1.0_8 
-
     jc = Ny
     do kc = 1, nz_local
       do ic = 1, nx_local
         
+        ! Reverse routines consume their seeds. Reset all five at every shock point.
+        cv_1b = 1.0_8
+        cv_2b = 1.0_8
+        cv_3b = 1.0_8
+        cv_4b = 1.0_8
+        cv_5b = 1.0_8
         ! local variables
         lcl_shockh      = ShockH(ic,kc)
         lcl_shockhdxi   = ShockHdxi(ic,kc)
@@ -830,9 +844,13 @@ subroutine AssemblingQuisi_TridiagSystem
 
       ! 这里我们调用经典的Lapack 库来求解线性系统的问题
       call dgetrf(NumVar,NumVar,DMat_Local,NumVar,ipiv(:,ic,jc,kc),info)
+      if(info/=0) call dp_failure('dgetrf',info,ic,jc,kc)
       call dgetrs('N',NumVar,NumVar,DMat_Local,NumVar,ipiv(:,ic,jc,kc),UMat_Local,NumVar,info)
+      if(info/=0) call dp_failure('dgetrs',info,ic,jc,kc)
       call dgetrs('N',NumVar,1     ,DMat_Local,NumVar,ipiv(:,ic,jc,kc),DRdH(:,ic,jc,kc),NumVar,info)
+      if(info/=0) call dp_failure('dgetrs',info,ic,jc,kc)
       call dgetrs('N',NumVar,1     ,DMat_Local,NumVar,ipiv(:,ic,jc,kc),DRdV(:,ic,jc,kc),NumVar,info)
+      if(info/=0) call dp_failure('dgetrs',info,ic,jc,kc)
       ! storage 
       DO iVar = 1, NumVar
         DO jVar = 1, NumVar
@@ -892,9 +910,13 @@ subroutine AssemblingQuisi_TridiagSystem
         
         ! 这里我们调用经典的Lapack 库来求解线性系统的问题
         call dgetrf(NumVar,NumVar,DMat_Local,NumVar,ipiv(:,ic,jc,kc),info)
+        if(info/=0) call dp_failure('dgetrf',info,ic,jc,kc)
         call dgetrs('N',NumVar,NumVar,DMat_Local,NumVar,ipiv(:,ic,jc,kc),UMat_Local,NumVar,info)
+        if(info/=0) call dp_failure('dgetrs',info,ic,jc,kc)
         call dgetrs('N',NumVar,1     ,DMat_Local,NumVar,ipiv(:,ic,jc,kc),DRdH(:,ic,jc,kc),NumVar,info)
+        if(info/=0) call dp_failure('dgetrs',info,ic,jc,kc)
         call dgetrs('N',NumVar,1     ,DMat_Local,NumVar,ipiv(:,ic,jc,kc),DRdV(:,ic,jc,kc),NumVar,info)
+        if(info/=0) call dp_failure('dgetrs',info,ic,jc,kc)
 
         ! 存储对应的上三角元素的次对角矩阵，
         ! H和V部分相关的向量直接存储在dRdH和dRdV中
@@ -955,6 +977,8 @@ subroutine AssemblingQuisi_TridiagSystem
                        &- L_LUacUm(iVar,ic,kc) * DRdV(iVar,ic,jc-1,kc) &
                        &+ L_LUacUs(iVar,ic,kc) * DUsdV(iVar,ic,kc);
       ENDDO
+      if(.not.dp_finite(L_LUacD(ic,kc)).or.L_LUacD(ic,kc)==0.0_rk) &
+        call dp_failure('shock pivot',0,ic,jc,kc)
 
     ENDDO
   ENDDO 
@@ -1049,6 +1073,7 @@ subroutine DPLUR_Line_Solver()
         ! 这时候没有对应的次对角元素，只有对应的对角元素
         DO ic = 1, nx_local
          call DGETRS('N',NumVar,1,D_LUall(:,:,ic,jc,kc),NumVar,ipiv(:,ic,jc,kc),DU(:,ic,jc,kc),NumVar,info)
+         if(info/=0) call dp_failure('DGETRS',info,ic,jc,kc)
         ENDDO
       DO jc = 2, Ny - 1
         DO ic = 1, nx_local
@@ -1058,6 +1083,7 @@ subroutine DPLUR_Line_Solver()
             ENDDO
           ENDDO
           call DGETRS('N',NumVar,1,D_LUall(:,:,ic,jc,kc),NumVar,ipiv(:,ic,jc,kc),DU(:,ic,jc,kc),NumVar,info)
+          if(info/=0) call dp_failure('DGETRS',info,ic,jc,kc)
         ENDDO
       ENDDO
     ENDDO

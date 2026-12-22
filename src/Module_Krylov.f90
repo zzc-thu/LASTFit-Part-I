@@ -66,13 +66,10 @@ module Krylov_SubSpace
      ist=0;last_linear_residual=0.d0
    else if(ieee_is_finite(bn))then
      target=tol*bn
+     ! x starts at zero. Reuse the verified residual at subsequent restarts.
+     r=b;rn=bn;last_linear_residual=1.d0
      do restart=1,mrn
-       call apply(x,w)
-       r=b-w;rn=norm_vec(r);last_linear_residual=rn/bn
-       if(rn<=target)then
-         ist=0;exit
-       endif
-       q=0.d0;h=0.d0;g=0.d0;cs=0.d0;sn=0.d0
+       h=0.d0;g=0.d0;cs=0.d0;sn=0.d0
        q(:,1)=r/rn;g(1)=rn;k_used=0
        do k=1,m
            call apply(q(:,k),w)
@@ -107,7 +104,7 @@ module Krylov_SubSpace
        enddo
          x=x+matmul(q(:,1:k_used),y(1:k_used))
        call apply(x,w)
-       rn=norm_vec(b-w);last_linear_residual=rn/bn
+       r=b-w;rn=norm_vec(r);last_linear_residual=rn/bn
        if(.not.ieee_is_finite(rn))exit
        if(rn<=target)then
          ist=0;exit
@@ -211,7 +208,6 @@ module Krylov_SubSpace
  integer::log_linear
    call Calculate_Flux
  UconsOld=Ucons0;ShockH_old=ShockH;ShockV_old=ShockV
- dUcons0_old=dUcons0;ShockAc_old=ShockAc
  call FormRHS(Nsize,RHS_Krylov)
  log_linear=merge(1,0,Iteration<=2.or.mod(Iteration,max(1,StepsOutputScreen))==0)
    call gmres(Nsize,RHS_Krylov,DeltaSolu,GMRES_Dimension,InnerGmresTol,GMRES_Restarts,log_linear,status=ist)

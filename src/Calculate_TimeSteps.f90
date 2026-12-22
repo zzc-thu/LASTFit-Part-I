@@ -11,7 +11,7 @@ Subroutine Calculate_TimeSteps(Iteration)
                                         nablaxi,nablaeta,nablazeta,Rho,DIAG
   use MPI_GLOBAL,                  only: Parallel_Exchange
   use SF_CFD_Global, only: Select_Kind_Solver,AnalysisType
-  use SF_Constant, only: RK4_Methods,Steady_NS_Analysis
+  use SF_Constant, only: RK4_Methods,GMRES_Methods,Steady_NS_Analysis
   implicit none
   integer( kind = ik ), intent(in) :: Iteration
   ! Local variables
@@ -60,8 +60,9 @@ Subroutine Calculate_TimeSteps(Iteration)
     CALL MPI_ALLREDUCE(LocalDT_PerThread,DT0,1,&
                        MPI_DOUBLE_PRECISION,MPI_MIN,MPI_COMM_WORLD,ierr)
 
-   ! Explicit steady RK4 needs neither implicit diagonal nor spectral-radius halos.
-   if(AnalysisType==Steady_NS_Analysis.and.Select_Kind_Solver==RK4_Methods)return
+   ! Steady RK4 and unpreconditioned GMRES need neither implicit diagonal nor spectral-radius halos.
+   if(AnalysisType==Steady_NS_Analysis.and. &
+      (Select_Kind_Solver==RK4_Methods.or.Select_Kind_Solver==GMRES_Methods))return
    ! The following processes copy 
    ! For wall surfaces
    jc = 1_ik;

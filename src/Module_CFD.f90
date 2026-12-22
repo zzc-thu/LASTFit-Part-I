@@ -162,7 +162,7 @@ MODULE SF_CFD_Global
   ! Flow Variables
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)::Ucons0,UconsOld,UconsNew,Ucons0_total                    
   ! Conservative variables
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)::dUcons0,dUcons0_old                                     
+  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)::dUcons0
   ! increament conservative variables
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)::dUcons0_total
   
@@ -233,7 +233,7 @@ MODULE SF_CFD_Global
   ! Shock Height, Velocity and Acceleration
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)::ShockH_total,ShockV_total
   
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)::ShockH_old,ShockV_old,ShockAc_old
+  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)::ShockH_old,ShockV_old
 
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)::ShockH0,ShockV0
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)::dShockH,dShockV                            
@@ -700,7 +700,6 @@ SUBROUTINE Initilize_SFSolver
   ALLOCATE(UconsNew(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(dUcons0(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(dUcons(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(dUcons0_old(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(Ucons0_total(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_total_max))
   ALLOCATE(dUcons0_total(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_total_max))
 
@@ -709,7 +708,6 @@ SUBROUTINE Initilize_SFSolver
   UconsNew = 0.d0;
   dUcons0 = 0.d0;
   dUcons = 0.d0;
-  dUcons0_old = 0.d0;
   Ucons0_total = 0.d0;
   dUcons0_total = 0.d0;
 
@@ -1005,10 +1003,8 @@ SUBROUTINE Initilize_SFSolver
   
   ALLOCATE(ShockH_old(nx_min:nx_max,nz_min:nz_max))
   ALLOCATE(ShockV_old(nx_min:nx_max,nz_min:nz_max))
-  ALLOCATE(ShockAc_old(nx_min:nx_max,nz_min:nz_max))
   ShockH_old = 0.d0;
   ShockV_old = 0.d0;
-  ShockAc_old = 0.d0;
 
   ALLOCATE(FCV_SHK(1:NumVar,nx_min:nx_max,nz_min:nz_max))
   ALLOCATE(GCV_SHK(1:NumVar,nx_min:nx_max,nz_min:nz_max))
@@ -1745,7 +1741,7 @@ SUBROUTINE Finilize_SFSolver
   deallocate(detadt_invJ,detadt_invJdeta)
   deallocate(ax_tau,ay_tau,az_tau)
   deallocate(Ucons0,UconsOld,UconsNew,Ucons0_total)
-  deallocate(dUcons0,dUcons,dUcons0_old)
+  deallocate(dUcons0,dUcons)
   deallocate(dUcons0_total)
   deallocate(Rho,U,V,W,T,P,Mu)
   deallocate(Rho_total,U_total,V_total,W_total,T_total,P_total)
@@ -1779,7 +1775,7 @@ SUBROUTINE Finilize_SFSolver
   deallocate(Cf_Surface,Stan_Surface)
   deallocate(ShockVN,ShockH,ShockV,ShockAc,ShockH0,ShockV0,dShockH,dShockV)
   deallocate(ShockH_total,ShockV_total)
-  deallocate(ShockH_old,ShockV_old,ShockAc_old)
+  deallocate(ShockH_old,ShockV_old)
   deallocate(FCV_SHK,GCV_SHK,HCV_SHK)
   deallocate(ShockHdxi,ShockVdxi,ShockHdzeta,ShockVdzeta)
   deallocate(ShockNormalX,ShockNormalY,ShockNormalZ,ShockXtau,ShockYtau,ShockZtau)
