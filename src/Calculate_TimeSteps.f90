@@ -9,9 +9,9 @@ Subroutine Calculate_TimeSteps(Iteration)
   use SF_CFD_Global,               only: Mu,Rds_Xi,Rds_Eta,Rds_Zeta,Rds_Max,&
                                         Cs,BigU_Xi,BigU_Eta,BigU_Zeta,Jaco,invJacodt,&
                                         nablaxi,nablaeta,nablazeta,Rho,DIAG
-  use MPI_GLOBAL,                  only: Parallel_Exchange
-  use SF_CFD_Global, only: Select_Kind_Solver,AnalysisType
-  use SF_Constant, only: RK4_Methods,GMRES_Methods,Steady_NS_Analysis
+  use MPI_GLOBAL, only: exchange_dplur_rates
+  use SF_CFD_Global, only: Select_Kind_Solver,AnalysisType,IF_FixedDeltaTime,FixedDeltaTime,StepsOutputScreen
+  use SF_Constant, only: DPLUR_Methods,Steady_NS_Analysis
   implicit none
   integer( kind = ik ), intent(in) :: Iteration
   ! Local variables
@@ -19,11 +19,15 @@ Subroutine Calculate_TimeSteps(Iteration)
   real( kind = rk ) :: Rds_Vis 
   real( kind = rk ) :: Max_Values(2_ik),lf_alpha(3)
   real( kind = rk ) :: LocalDT_PerThread
+logical :: need_min
+real(rk) :: point_dt
   
   
   ! Calculate the local CFL numbers, as the simulation always runs
   ! with small CFL numbers, we can use the local CFL numbers
-    if( Iteration < StepChangeCFLStart ) then
+    if(IF_FixedDeltaTime==1)then
+        CFL=1.0_rk
+    elseif( Iteration < StepChangeCFLStart ) then
         CFL = CFL_Start
     elseif( Iteration >= StepChangeCFLStart + StepChangeCFL - 1_ik ) then
         CFL = CFL_End
@@ -33,6 +37,8 @@ Subroutine Calculate_TimeSteps(Iteration)
     endif
     
     ! Calculate the Spectral Radius, take the viscous effect into account
+need_min=IF_FixedDeltaTime/=1.or.mod(Iteration-1,20*StepsOutputScreen)==0
+LocalDT_PerThread=huge(1.0_rk)
     call sf_global_lf_rates(lf_alpha)
     Rds_Vis = 0.0_rk
     DO kc = 1, nz_local
@@ -48,21 +54,23 @@ Subroutine Calculate_TimeSteps(Iteration)
              ! Here we have the dxi = deta = dzeta = 1
               Rds_Max(ic,jc,kc)=Rds_Xi(ic,jc,kc)+Rds_Zeta(ic,jc,kc)+&
                                 Rds_Eta(ic,jc,kc)+abs(jaco(ic,jc,kc)*invJacodt(ic,jc,kc));
-              LocalDT(ic,jc,kc)=CFL/Rds_Max(ic,jc,kc);
+                if(need_min)then
+                    point_dt=CFL/Rds_Max(ic,jc,kc)
+                    LocalDT_PerThread=min(LocalDT_PerThread,point_dt)
+                    if(IF_FixedDeltaTime==2)LocalDT(ic,jc,kc)=point_dt
+                endif
             END DO
         END DO
     END DO
     
-    ! Obtain the minimum value of the local time steps
-    LocalDT_PerThread = minval(LocalDT(1:nx_local,1:Ny,1:nz_local))
-
-    ! Get the minimum value of the local time steps
-    CALL MPI_ALLREDUCE(LocalDT_PerThread,DT0,1,&
-                       MPI_DOUBLE_PRECISION,MPI_MIN,MPI_COMM_WORLD,ierr)
-
-   ! Steady RK4 and unpreconditioned GMRES need neither implicit diagonal nor spectral-radius halos.
-   if(AnalysisType==Steady_NS_Analysis.and. &
-      (Select_Kind_Solver==RK4_Methods.or.Select_Kind_Solver==GMRES_Methods))return
+    ! With prescribed dt the global rate is needed only for the CFL display.
+if(need_min)then
+      call MPI_ALLREDUCE(LocalDT_PerThread,DT0,1,MPI_DOUBLE_PRECISION,MPI_MIN,MPI_COMM_WORLD,ierr)
+      if(IF_FixedDeltaTime==1)CFL=FixedDeltaTime/DT0
+    endif
+    if(IF_FixedDeltaTime==1)DT0=FixedDeltaTime
+   ! Only the steady DPLUR line solve reads the diagonal or adjacent rates.
+   if(AnalysisType/=Steady_NS_Analysis.or.Select_Kind_Solver/=DPLUR_Methods)return
    ! The following processes copy 
    ! For wall surfaces
    jc = 1_ik;
@@ -90,15 +98,8 @@ Subroutine Calculate_TimeSteps(Iteration)
      ENDDO
    ENDDO
 
-   ! 由于Implicit方法理论上设计到全场的Jacobi矩阵及其运算
-   ! 因此对应的谱半径应该在分块的边界处进行传输
-   ! 但是由于我们的计算是在每个进程内部进行的，因此我们只需要在进程间的边界处进行传输
-   ! 唯一需要注意的是
-   call Parallel_Exchange(DIAG)
-   call Parallel_Exchange(Rds_Xi)
-   call Parallel_Exchange(Rds_Eta)
-   call Parallel_Exchange(Rds_Zeta)
-   call Parallel_Exchange(Rds_Max)
+   ! Eta lines are rank-local. Only the first xi and zeta neighbours enter the stencil.
+   call exchange_dplur_rates(Rds_Xi,Rds_Zeta)
 
     end Subroutine Calculate_TimeSteps
     
@@ -113,7 +114,6 @@ Subroutine Calculate_TimeSteps(Iteration)
   use SF_CFD_Global,               only: Mu,Rds_Xi,Rds_Eta,Rds_Zeta,Rds_Max,&
                                         Cs,BigU_Xi,BigU_Eta,BigU_Zeta,Jaco,invJacodt,&
                                         nablaxi,nablaeta,nablazeta,Rho,DIAG
-  use MPI_GLOBAL,                  only: Parallel_Exchange
   implicit none
   ! Local variables
   integer( kind = ik ) :: ic,jc,kc
@@ -145,15 +145,6 @@ Subroutine Calculate_TimeSteps(Iteration)
     
     CFL = dT0 * Rds_max_global
 
-   ! 由于Implicit方法理论上设计到全场的Jacobi矩阵及其运算
-   ! 因此对应的谱半径应该在分块的边界处进行传输
-   ! 但是由于我们的计算是在每个进程内部进行的，因此我们只需要在进程间的边界处进行传输
-   ! 唯一需要注意的是
-   call Parallel_Exchange(Rds_Xi)
-   call Parallel_Exchange(Rds_Eta)
-   call Parallel_Exchange(Rds_Zeta)
-   call Parallel_Exchange(Rds_Max)
-
 end Subroutine Calculate_CFL
 ! Estimate the fixed-step LNS CFL on the steady field using the same metric
 ! and spectral-radius definitions as Calculate_CFL. Only the diagnostic is returned.
@@ -165,14 +156,15 @@ subroutine calculate_lns_base_cfl(display_cfl)
   use MPI_Global, only: MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ierr
   implicit none
   real(rk), intent(out) :: display_cfl
-  real(rk) :: a(3,3,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
-  real(rk) :: at(3,3,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
-  real(rk) :: deriv(3,3,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
-  real(rk) :: b(3,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
+  real(rk) :: a(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap,3,3)
+  real(rk) :: at(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap,5)
+  real(rk) :: deriv(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap,3,3)
+  real(rk) :: b(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap,3)
   real(rk) :: vol(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
   real(rk) :: vol_t(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
   real(rk) :: gx(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
   real(rk) :: gy(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
+  real(rk) :: speed(3,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
   real(rk) :: gz(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
   real(rk) :: alpha(3),metric_norm(3),viscous,local_rate,global_rate
   integer :: i,j,k,d
@@ -186,18 +178,18 @@ subroutine calculate_lns_base_cfl(display_cfl)
       spread(WallSx,2,ny)+spread(WallNormalX*ShockH_steady,2,ny)*Heta, &
       spread(WallSy,2,ny)+spread(WallNormalY*ShockH_steady,2,ny)*Heta, &
       spread(WallSz,2,ny)+spread(WallNormalZ*ShockH_steady,2,ny)*Heta,gx,gy,gz, &
-      nx_local,ny,nz_local,overlap,a,at,vol,vol_t,b,deriv)
+      nx_local,ny,nz_local,overlap,a,at,vol,vol_t,b,deriv,.false.)
   do d=1,3
-    gx=a(d,1,:,:,:)*U0+a(d,2,:,:,:)*V0+a(d,3,:,:,:)*W0+b(d,:,:,:)
-    gy=sqrt(sum(a(d,:,:,:,:)**2,dim=1))*sqrt(Gamma*P0/Rho0)
-    gz=sqrt(gx**2+(LaxFriSmall*gy)**2)+gy
-    call sf_lf_bound(alpha(d),gz,nx_local,ny,nz_local,overlap)
+    gx=a(:,:,:,d,1)*U0+a(:,:,:,d,2)*V0+a(:,:,:,d,3)*W0+b(:,:,:,d)
+    gy=sqrt(sum(a(:,:,:,d,:)**2,dim=4))*sqrt(Gamma*P0/Rho0)
+    speed(d,:,:,:)=sqrt(gx**2+(LaxFriSmall*gy)**2)+gy
   enddo
+  call sf_lf_bounds(alpha,speed,nx_local,ny,nz_local,overlap)
   local_rate=0.d0
   do k=1,nz_local
     do j=1,ny
       do i=1,nx_local
-        metric_norm=sum(a(:,:,i,j,k)**2,dim=2)/vol(i,j,k)**2
+        metric_norm=sum(a(i,j,k,:,:)**2,dim=2)/vol(i,j,k)**2
         viscous=max(4.d0/3.d0,Gamma/Pr_Ref)*T0(i,j,k)**1.5d0*(1.d0+CSTHLND_REF) &
             /((T0(i,j,k)+CSTHLND_REF)*Re_Ref*Rho0(i,j,k))
         local_rate=max(local_rate,(sum(alpha)+abs(vol_t(i,j,k)))/vol(i,j,k)+2.d0*viscous*sum(metric_norm))

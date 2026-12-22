@@ -7,7 +7,9 @@ MODULE FD5_Order
   use MPI_Global,   only: if_parallel, MyId, NumProcess, MPI_COMM_WORLD, ierr,&
                         & npx,npx0,npz,npz0
 
+  use FD1st_order, only: zero_derivative_halo
   implicit none
+  private :: zero_derivative_halo
   ! in order to improve the calculation speed, all the coefficients for finite
   ! difference calculation are used as constants
   
@@ -52,11 +54,11 @@ subroutine Cal_Deri_Dxi_5th_up_numvar(df,f_loc)
    
    integer( kind = ik )::ic,jc,kc,iVar 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    do kc = 1, nz_local
      do jc = 1, Ny
-       do ic = 1, nx_local
+       do ic = merge(4,1,ModelType==1 .and. npx==0), nx_local-merge(3,0,npx==npx0-1)
         do iVar = 1, NumVar
         df(iVar,ic,jc,kc) = CO_FD_Upwind(-3) * f_loc(iVar,ic - 3,jc,kc) &
                          &+ CO_FD_Upwind(-2) * f_loc(iVar,ic - 2,jc,kc) &
@@ -146,11 +148,11 @@ subroutine Cal_Deri_Dxi_5th_ce_numvar(df,f_loc)
    
    integer( kind = ik )::ic,jc,kc,iVar 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    do kc = 1, nz_local
      do jc = 1, Ny
-       do ic = 1, nx_local
+       do ic = merge(4,1,ModelType==1 .and. npx==0), nx_local-merge(3,0,npx==npx0-1)
         do iVar = 1, NumVar
         df(iVar,ic,jc,kc) = CO_FD_Center(-3) * f_loc(iVar,ic - 3,jc,kc) &
                          &+ CO_FD_Center(-2) * f_loc(iVar,ic - 2,jc,kc) &
@@ -244,11 +246,11 @@ subroutine Cal_Deri_Dxi_5th_do_numvar(df,f_loc)
    
    integer( kind = ik )::ic,jc,kc,iVar 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    do kc = 1, nz_local
      do jc = 1, Ny
-       do ic = 1, nx_local
+       do ic = merge(4,1,ModelType==1 .and. npx==0), nx_local-merge(3,0,npx==npx0-1)
         do iVar = 1, NumVar
         df(iVar,ic,jc,kc) = CO_FD_Dowind(-3) * f_loc(iVar,ic - 3,jc,kc) &
                          &+ CO_FD_Dowind(-2) * f_loc(iVar,ic - 2,jc,kc) &
@@ -421,11 +423,11 @@ subroutine Cal_Deri_Dxi_5th_ce(df,f_loc)
    
    integer( kind = ik )::ic,jc,kc 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    do kc = 1, nz_local
      do jc = 1, Ny
-       do ic = 1, nx_local
+       do ic = merge(4,1,ModelType==1 .and. npx==0), nx_local-merge(3,0,npx==npx0-1)
         df(ic,jc,kc) = CO_FD_Center(-3) * f_loc(ic - 3,jc,kc) &
                     &+ CO_FD_Center(-2) * f_loc(ic - 2,jc,kc) &
                     &+ CO_FD_Center(-1) * f_loc(ic - 1,jc,kc) &
@@ -590,7 +592,7 @@ subroutine Cal_Deri_Deta_5th_up_numvar(df,f_loc)
    
    integer( kind = ik )::ic,jc,kc,iVar 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    do kc = 1, nz_local
      do jc = 4, Ny - 3
@@ -677,7 +679,7 @@ subroutine Cal_Deri_Deta_5th_ce_numvar(df,f_loc)
    
    integer( kind = ik )::ic,jc,kc,iVar 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    do kc = 1, nz_local
      do jc = 4, Ny-3
@@ -764,7 +766,7 @@ subroutine Cal_Deri_Deta_5th_do_numvar(df,f_loc)
    
    integer( kind = ik )::ic,jc,kc,iVar 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    do kc = 1, nz_local
      do jc = 4, Ny-3
@@ -852,7 +854,7 @@ subroutine Cal_Deri_Deta_5th_up(df,f_loc)
    
    integer( kind = ik )::ic,jc,kc 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    do kc = 1, nz_local
      do jc = 4, Ny-3
@@ -926,7 +928,7 @@ subroutine Cal_Deri_Deta_5th_ce(df,f_loc)
    
    integer( kind = ik )::ic,jc,kc 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    do kc = 1, nz_local
      do jc = 4, Ny-3
@@ -1000,7 +1002,7 @@ subroutine Cal_Deri_Deta_5th_do(df,f_loc)
    
    integer( kind = ik )::ic,jc,kc 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    do kc = 1, nz_local
      do jc = 4, Ny-3
@@ -1153,9 +1155,9 @@ subroutine Cal_Deri_Dzeta_5th_ce(df,f_loc)
    
    integer( kind = ik )::ic,jc,kc 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
-   do kc = 1, nz_local
+   do kc = merge(4,1,npz==0), nz_local-merge(3,0,npz==npz0-1)
      do jc = 1, Ny
        do ic = 1, nx_local
         df(ic,jc,kc) = CO_FD_Center(-3) * f_loc(ic,jc,kc - 3) &
@@ -1310,7 +1312,7 @@ subroutine Cal_Deri_Dzeta_5th_up_per_numvar(df,f_loc)
    
    integer( kind = ik )::ic,jc,kc,iVar 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    do kc = 1, nz_local
      do jc = 1, Ny
@@ -1336,7 +1338,7 @@ subroutine Cal_Deri_Dzeta_5th_ce_per_numvar(df,f_loc)
    
    integer( kind = ik )::ic,jc,kc,iVar 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    do kc = 1, nz_local
      do jc = 1, Ny
@@ -1455,7 +1457,7 @@ subroutine Cal_Deri_Dzeta_5th_do_per_numvar(df,f_loc)
    
    integer( kind = ik )::ic,jc,kc,iVar 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    do kc = 1, nz_local
      do jc = 1, Ny
@@ -1482,7 +1484,7 @@ subroutine Cal_Deri_Dzeta_5th_up_per(df,f_loc)
    
    integer( kind = ik )::ic,jc,kc 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    do kc = 1, nz_local
      do jc = 1, Ny
@@ -1506,7 +1508,7 @@ subroutine Cal_Deri_Dzeta_5th_ce_per(df,f_loc)
    
    integer( kind = ik )::ic,jc,kc 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    do kc = 1, nz_local
      do jc = 1, Ny
@@ -1530,7 +1532,7 @@ subroutine Cal_Deri_Dzeta_5th_do_per(df,f_loc)
    
    integer( kind = ik )::ic,jc,kc 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    do kc = 1, nz_local
      do jc = 1, Ny
@@ -1556,10 +1558,10 @@ subroutine Cal_Deri_SurfDxi_5th_ce(df,f_loc)
    
    integer( kind = ik )::ic,kc 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    do kc = 1, nz_local
-     do ic = 1, nx_local
+     do ic = merge(4,1,ModelType==1 .and. npx==0), nx_local-merge(3,0,npx==npx0-1)
        df(ic,kc) = CO_FD_Center(-3) * f_loc(ic - 3,kc) &
                 &+ CO_FD_Center(-2) * f_loc(ic - 2,kc) &
                 &+ CO_FD_Center(-1) * f_loc(ic - 1,kc) &
@@ -1636,10 +1638,10 @@ subroutine Cal_Deri_SurfDzeta_5th_ce(df,f_loc)
    
    integer( kind = ik )::ic,kc 
 
-   df = 0.d0;
+   call zero_derivative_halo(df)
    ! To ensure the memory consist 
    
-   do kc = 1, nz_local
+   do kc = merge(4,1,ModelType==1 .and. npz==0), nz_local-merge(3,0,ModelType==1 .and. npz==npz0-1)
        do ic = 1, nx_local
            
            df(ic,kc) = CO_FD_Center(-3) * f_loc(ic,kc - 3) &
@@ -1715,24 +1717,56 @@ END MODULE FD5_Order
 
 ! Exact linear maps used by both the primal and its generated tangent.
 
+subroutine sf_fill_pole_scalar(f,nx,ny,nz,overlap,parity)
+use MPI_Global,only:npx
+implicit none
+integer,intent(in)::nx,ny,nz,overlap,parity
+real(8),intent(inout)::f(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+if(npx==0 .and. parity/=0)then
+    block
+        real(8)::opposite(overlap,ny,nz)
+        call sf_pole_shift(f(1:overlap,:,1:nz),opposite,overlap*ny,nz)
+        f(0:1-overlap:-1,:,1:nz)=parity*opposite
+    end block
+endif
+end subroutine sf_fill_pole_scalar
+
+subroutine sf_fill_pole_vector(f,nx,ny,nz,overlap,parity)
+use MPI_Global,only:npx
+implicit none
+integer,intent(in)::nx,ny,nz,overlap,parity
+real(8),intent(inout)::f(5,1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+if(npx==0 .and. parity/=0)then
+    block
+        real(8)::opposite(5,overlap,ny,nz)
+        call sf_pole_shift(f(:,1:overlap,:,1:nz),opposite,5*overlap*ny,nz)
+        f(:,0:1-overlap:-1,:,1:nz)=parity*opposite
+    end block
+endif
+end subroutine sf_fill_pole_vector
+
+subroutine sf_fill_pole_surface(f,nx,nz,overlap,parity)
+use MPI_Global,only:npx
+implicit none
+integer,intent(in)::nx,nz,overlap,parity
+real(8),intent(inout)::f(1-overlap:nx+overlap,1-overlap:nz+overlap)
+if(npx==0 .and. parity/=0)then
+    block
+        real(8)::opposite(overlap,nz)
+        call sf_pole_shift(f(1:overlap,1:nz),opposite,overlap,nz)
+        f(0:1-overlap:-1,1:nz)=parity*opposite
+    end block
+endif
+end subroutine sf_fill_pole_surface
+
 subroutine sf_halo_scalar(f,nx,ny,nz,overlap,parity)
- use SF_CFD_Global,only: modeltype,nglobal=>Nz
- use MPI_Global,only:Parallel_Exchange
- implicit none
- integer,intent(in)::nx,ny,nz,overlap,parity
- real(8),intent(inout)::f(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
- real(8),allocatable::total(:,:,:)
- if(modeltype /= 1 .and. parity /= 0) then
-   allocate(total(1-overlap:nx+overlap,ny,1-overlap:nglobal+overlap))
-   total=0.d0
-   if(parity == 1) then
-     call Parallel_Exchange_singularity(f,total)
-   else
-     call Parallel_Exchange_singularity_negative(f,total)
-   endif
-   deallocate(total)
- endif
- call Parallel_Exchange(f)
+use SF_CFD_Global,only:modeltype
+use MPI_Global,only:npx,Parallel_Exchange
+implicit none
+integer,intent(in)::nx,ny,nz,overlap,parity
+real(8),intent(inout)::f(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+if(npx==0 .and. modeltype/=1 .and. parity/=0)call sf_fill_pole_scalar(f,nx,ny,nz,overlap,parity)
+call Parallel_Exchange(f)
 end subroutine sf_halo_scalar
 
 subroutine sf_halo_scalar_d(f,fd,nx,ny,nz,overlap,parity)
@@ -1744,23 +1778,13 @@ subroutine sf_halo_scalar_d(f,fd,nx,ny,nz,overlap,parity)
 end subroutine sf_halo_scalar_d
 
 subroutine sf_halo_vector(f,nx,ny,nz,overlap,parity)
- use SF_CFD_Global,only: modeltype,nglobal=>Nz
- use MPI_Global,only:Parallel_Exchange_NumVar
- implicit none
- integer,intent(in)::nx,ny,nz,overlap,parity
- real(8),intent(inout)::f(5,1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
- real(8),allocatable::total(:,:,:,:)
- if(modeltype /= 1 .and. parity /= 0) then
-   allocate(total(5,1-overlap:nx+overlap,ny,1-overlap:nglobal+overlap))
-   total=0.d0
-   if(parity == 1) then
-     call Parallel_Exchange_singularity_numvar(f,total)
-   else
-     call Parallel_Exchange_singularity_numvar_negative_1(f,total)
-   endif
-   deallocate(total)
- endif
- call Parallel_Exchange_NumVar(f)
+use SF_CFD_Global,only:modeltype
+use MPI_Global,only:npx,Parallel_Exchange_NumVar
+implicit none
+integer,intent(in)::nx,ny,nz,overlap,parity
+real(8),intent(inout)::f(5,1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+if(npx==0 .and. modeltype/=1 .and. parity/=0)call sf_fill_pole_vector(f,nx,ny,nz,overlap,parity)
+call Parallel_Exchange_NumVar(f)
 end subroutine sf_halo_vector
 
 subroutine sf_halo_vector_d(f,fd,nx,ny,nz,overlap,parity)
@@ -1772,23 +1796,13 @@ subroutine sf_halo_vector_d(f,fd,nx,ny,nz,overlap,parity)
 end subroutine sf_halo_vector_d
 
 subroutine sf_halo_surface(f,nx,nz,overlap,parity)
- use SF_CFD_Global,only: modeltype,nglobal=>Nz
- use MPI_Global,only:Parallel_Exchange_Surface
- implicit none
- integer,intent(in)::nx,nz,overlap,parity
- real(8),intent(inout)::f(1-overlap:nx+overlap,1-overlap:nz+overlap)
- real(8),allocatable::total(:,:)
- if(modeltype /= 1 .and. parity /= 0) then
-   allocate(total(1-overlap:nx+overlap,1-overlap:nglobal+overlap))
-   total=0.d0
-   if(parity == 1) then
-     call Parallel_Exchange_singularity_surface(f,total)
-   else
-     call Parallel_Exchange_singularity_surface_negative(f,total)
-   endif
-   deallocate(total)
- endif
- call Parallel_Exchange_Surface(f)
+use SF_CFD_Global,only:modeltype
+use MPI_Global,only:npx,Parallel_Exchange_Surface
+implicit none
+integer,intent(in)::nx,nz,overlap,parity
+real(8),intent(inout)::f(1-overlap:nx+overlap,1-overlap:nz+overlap)
+if(npx==0 .and. modeltype/=1 .and. parity/=0)call sf_fill_pole_surface(f,nx,nz,overlap,parity)
+call Parallel_Exchange_Surface(f)
 end subroutine sf_halo_surface
 
 subroutine sf_halo_surface_d(f,fd,nx,nz,overlap,parity)
@@ -2122,3 +2136,69 @@ subroutine sf_center_z_d(df,dfd,f,fd,nx,ny,nz,overlap)
  call sf_center_z(df,f,nx,ny,nz,overlap)
  call sf_center_z(dfd,fd,nx,ny,nz,overlap)
 end subroutine sf_center_z_d
+
+! Each pole ghost layer has exactly one donor. Exchange just the
+! contiguous intervals on the opposite side, including uneven splits.
+subroutine sf_pole_shift(src,dst,width,nlocal)
+use SF_CFD_Global,only:Nz
+use MPI_Global,only:npz0,s=>pole_send,r=>pole_recv,MPI_DOUBLE_PRECISION, &
+                    MPI_STATUS_IGNORE,MPI_STATUSES_IGNORE,MPI_COMM_WORLD
+implicit none
+integer,intent(in)::width,nlocal
+real(8),intent(in)::src(width,nlocal)
+real(8),intent(out)::dst(width,nlocal)
+integer::j,ier,req(2)
+if(npz0==1)then
+    dst=cshift(src,Nz/2,dim=2)
+else if(s%n==1 .and. r%n==1)then
+    call MPI_Sendrecv(src,width*nlocal,MPI_DOUBLE_PRECISION,s%peer(1),207, &
+                      dst,width*nlocal,MPI_DOUBLE_PRECISION,r%peer(1),207,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ier)
+else
+    do j=1,r%n
+        call MPI_Irecv(dst(1,r%first(j)),width*r%layers(j),MPI_DOUBLE_PRECISION, &
+                       r%peer(j),207,MPI_COMM_WORLD,req(j),ier)
+    enddo
+    do j=1,s%n
+        call MPI_Send(src(1,s%first(j)),width*s%layers(j),MPI_DOUBLE_PRECISION, &
+                      s%peer(j),207,MPI_COMM_WORLD,ier)
+    enddo
+    call MPI_Waitall(r%n,req,MPI_STATUSES_IGNORE,ier)
+endif
+end subroutine sf_pole_shift
+
+! Single-direction difference operators need only the matching face.
+subroutine sf_halo_x_scalar(f,nx,ny,nz,overlap,parity)
+use SF_CFD_Global,only:modeltype
+use MPI_Global,only:npx,exchange_boundary_x
+implicit none
+integer,intent(in)::nx,ny,nz,overlap,parity
+real(8),intent(inout)::f(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+if(npx==0 .and. modeltype/=1 .and. parity/=0)call sf_fill_pole_scalar(f,nx,ny,nz,overlap,parity)
+call exchange_boundary_x(f)
+end subroutine sf_halo_x_scalar
+
+subroutine sf_halo_x_vector(f,nx,ny,nz,overlap,parity)
+use SF_CFD_Global,only:modeltype
+use MPI_Global,only:npx,exchange_boundary_x_numvar
+implicit none
+integer,intent(in)::nx,ny,nz,overlap,parity
+real(8),intent(inout)::f(5,1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+if(npx==0 .and. modeltype/=1 .and. parity/=0)call sf_fill_pole_vector(f,nx,ny,nz,overlap,parity)
+call exchange_boundary_x_numvar(f)
+end subroutine sf_halo_x_vector
+
+subroutine sf_halo_x_surface_vector(f,nx,nz,overlap,parity)
+use SF_CFD_Global,only:modeltype
+use MPI_Global,only:npx,exchange_boundary_x_surface_numvar
+implicit none
+integer,intent(in)::nx,nz,overlap,parity
+real(8),intent(inout)::f(5,1-overlap:nx+overlap,1-overlap:nz+overlap)
+if(npx==0 .and. modeltype/=1 .and. parity/=0)then
+    block
+        real(8)::opposite(5,overlap,nz)
+        call sf_pole_shift(f(:,1:overlap,1:nz),opposite,5*overlap,nz)
+        f(:,0:1-overlap:-1,1:nz)=parity*opposite
+    end block
+endif
+call exchange_boundary_x_surface_numvar(f)
+end subroutine sf_halo_x_surface_vector

@@ -6,7 +6,7 @@ subroutine Singular_Initial_Fields
 
   ! Module dependencies
   use SF_CFD_Global, only: flow_restart_directory,starts_unsteady_from_steady,Phase_Locked
-  use SF_Constant,   only: ik,rk,NumVar,FilesForContinue,pi
+  use SF_Constant,   only: ik,rk,NumVar,FilesForContinue,pi,overLAP
   use SF_CFD_Global, only: IF_Continue_Calculate,nx_local,nz_local,&
                            Ny,Sxi_Surface,TWall,Re_Ref,CSTHLND_REF,&
                            P_INF,T0_INF,Gamma,Mach_Ref,Mach_Normal
@@ -18,8 +18,7 @@ subroutine Singular_Initial_Fields
                            detadx,detady,detadz,detadt,&
                            dzetadx,dzetady,dzetadz,dzetadt,&
                            BigU_Xi,BigU_Eta,BigU_Zeta,Cs,Mu,&
-                           ShockH,ShockV,ModelType,BigU_Xi_total,BigU_Eta_total,BigU_Zeta_total,&
-                           Rho_total,U_total,V_total,W_total,P_total,T_total,shockH_total,shockV_total,Ucons0_total
+                           ShockH,ShockV,ModelType
 
   ! some subroutines and functions
   use MPI_GLOBAL,     only: Parallel_Exchange,MPI_Barrier,&
@@ -234,9 +233,9 @@ subroutine Singular_Initial_Fields
   
   ! Output the initial fields
 
-    call Parallel_Exchange_singularity_negative(BigU_Xi,BigU_Xi_total)
-    call Parallel_Exchange_singularity(BigU_Eta,BigU_Eta_total)
-    call Parallel_Exchange_singularity(BigU_Zeta,BigU_Zeta_total)
+    call sf_fill_pole_scalar(BigU_Xi,nx_local,Ny,nz_local,overlap,-1)
+    call sf_fill_pole_scalar(BigU_Eta,nx_local,Ny,nz_local,overlap,1)
+    call sf_fill_pole_scalar(BigU_Zeta,nx_local,Ny,nz_local,overlap,1)
 
     
     call Parallel_Exchange(BigU_Xi)
@@ -245,16 +244,16 @@ subroutine Singular_Initial_Fields
 
     ! Exchange flow related variables
 
-    CALL Parallel_Exchange_singularity(Rho,Rho_total)
-    CALL Parallel_Exchange_singularity(U,U_total)
-    CALL Parallel_Exchange_singularity(V,V_total)
-    CALL Parallel_Exchange_singularity(W,W_total)
-    CALL Parallel_Exchange_singularity(P,P_total)
-    CALL Parallel_Exchange_singularity(T,T_total)
-    CALL Parallel_Exchange_singularity_NumVar(Ucons0,Ucons0_total)
+    call sf_fill_pole_scalar(Rho,nx_local,Ny,nz_local,overlap,1)
+    call sf_fill_pole_scalar(U,nx_local,Ny,nz_local,overlap,1)
+    call sf_fill_pole_scalar(V,nx_local,Ny,nz_local,overlap,1)
+    call sf_fill_pole_scalar(W,nx_local,Ny,nz_local,overlap,1)
+    call sf_fill_pole_scalar(P,nx_local,Ny,nz_local,overlap,1)
+    call sf_fill_pole_scalar(T,nx_local,Ny,nz_local,overlap,1)
+    call sf_fill_pole_vector(Ucons0,nx_local,Ny,nz_local,overlap,1)
     ! Exchange the shock related variables
-    CALL Parallel_Exchange_singularity_Surface(ShockH,ShockH_total)
-    CALL Parallel_Exchange_singularity_Surface(ShockV,ShockV_total)
+    call sf_fill_pole_surface(ShockH,nx_local,nz_local,overlap,1)
+    call sf_fill_pole_surface(ShockV,nx_local,nz_local,overlap,1)
   
     
     call Parallel_Exchange(Rho)
@@ -297,9 +296,7 @@ subroutine Elliptical_Initial_Fields
                            detadx, detady, detadz, detadt, &
                            dzetadx, dzetady, dzetadz, dzetadt, &
                            BigU_Xi, BigU_Eta, BigU_Zeta, Cs, Mu, &
-                           ShockH, ShockV, ModelType, BigU_Xi_total, BigU_Eta_total, BigU_Zeta_total, &
-                           Rho_total, U_total, V_total, W_total, P_total, T_total, &
-                           shockH_total, shockV_total, Ucons0_total, &
+                           ShockH, ShockV, ModelType, &
                            WallNormalX, WallNormalY, WallNormalZ, &
                            WallSX, WallSY, WallSZ
 
@@ -603,26 +600,26 @@ subroutine Elliptical_Initial_Fields
   ! ============================================================================
   
   ! Exchange contravariant velocities
-  call Parallel_Exchange_singularity_negative(BigU_Xi, BigU_Xi_total)
-  call Parallel_Exchange_singularity(BigU_Eta, BigU_Eta_total)
-  call Parallel_Exchange_singularity(BigU_Zeta, BigU_Zeta_total)
+  call sf_fill_pole_scalar(BigU_Xi,nx_local,Ny,nz_local,overlap,-1)
+  call sf_fill_pole_scalar(BigU_Eta,nx_local,Ny,nz_local,overlap,1)
+  call sf_fill_pole_scalar(BigU_Zeta,nx_local,Ny,nz_local,overlap,1)
   
   call Parallel_Exchange(BigU_Xi)
   call Parallel_Exchange(BigU_Eta)
   call Parallel_Exchange(BigU_Zeta)
 
   ! Exchange flow field variables
-  call Parallel_Exchange_singularity(Rho, Rho_total)
-  call Parallel_Exchange_singularity(U, U_total)
-  call Parallel_Exchange_singularity(V, V_total)
-  call Parallel_Exchange_singularity(W, W_total)
-  call Parallel_Exchange_singularity(P, P_total)
-  call Parallel_Exchange_singularity(T, T_total)
-  call Parallel_Exchange_singularity_NumVar(Ucons0, Ucons0_total)
+  call sf_fill_pole_scalar(Rho,nx_local,Ny,nz_local,overlap,1)
+  call sf_fill_pole_scalar(U,nx_local,Ny,nz_local,overlap,1)
+  call sf_fill_pole_scalar(V,nx_local,Ny,nz_local,overlap,1)
+  call sf_fill_pole_scalar(W,nx_local,Ny,nz_local,overlap,1)
+  call sf_fill_pole_scalar(P,nx_local,Ny,nz_local,overlap,1)
+  call sf_fill_pole_scalar(T,nx_local,Ny,nz_local,overlap,1)
+  call sf_fill_pole_vector(Ucons0,nx_local,Ny,nz_local,overlap,1)
   
   ! Exchange shock variables
-  call Parallel_Exchange_singularity_Surface(ShockH, ShockH_total)
-  call Parallel_Exchange_singularity_Surface(ShockV, ShockV_total)
+  call sf_fill_pole_surface(ShockH,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(ShockV,nx_local,nz_local,overlap,1)
   
   ! Final exchanges for synchronization
   call Parallel_Exchange(Rho)

@@ -1,4 +1,7 @@
 subroutine Initial_Fields
+  use SF_Constant,only:overlap
+  use MPI_Global,only:I_offset,npx
+  use SF_CFD_Global,only:Nx,WallSX,WallSY,WallNormalX,WallNormalY,Heta,Steady_Run_Mode,Cylinder_Plane
   ! Module dependencies
   use SF_CFD_Global, only: flow_restart_directory,starts_unsteady_from_steady,Phase_Locked
   use SF_Constant,   only: ik,rk,NumVar,FilesForContinue,pi,Unsteady_NS_Analysis
@@ -39,39 +42,76 @@ subroutine Initial_Fields
 
  from_steady = starts_unsteady_from_steady()
  if (IF_Continue_Calculate == 1 .or. from_steady) then
-    ! Here we read the initial fields from previous simulation
-    ! in order to increase the efficient of the simulation
-    ! all the processes read the sepearated files simultaneously
-    if(MyId == 0) then
-      if (from_steady) then
-        write(*,'(A)')"We are reading the Steady fields from previous simulation"
-      else
-        write(*,'(A)')"Reading initial fields from "//trim(flow_restart_directory())
-      end if
-      inquire(file=trim(flow_restart_directory())//'/SF_Results00000.flowsfg', exist=dir_exists)
-       if (.not. dir_exists) then
-         write(*,'(A)')"Missing initial flow file: "//trim(flow_restart_directory())//'/SF_Results00000.flowsfg'
-         call MPI_Abort(MPI_COMM_WORLD,11,ierr)
-       else
-         if (from_steady) then
-           write(*,'(A)')"The CONT file exists, we will read the steady state from it"
+    if(Cylinder_Plane)then
+      ! Homogeneous periodic span. Use the global streamwise offset even for uneven splits.
+      block
+        integer :: ix,fd,shape2(2)
+        real(rk),allocatable :: plane(:,:,:),h(:),sv(:)
+        allocate(plane(5,Nx,Ny),h(Nx),sv(Nx))
+        open(newunit=fd,file='plane.bin',access='stream',form='unformatted',status='old',action='read')
+        read(fd)shape2
+        if(any(shape2/=[Nx,Ny]))call MPI_Abort(MPI_COMM_WORLD,87,ierr)
+        read(fd)plane,h,sv
+        close(fd)
+        do kc=1-overlap,nz_local+overlap
+          do ic=1-overlap,nx_local+overlap
+            ix=max(1,min(Nx,I_offset(npx)+ic-1))
+            ShockH(ic,kc)=h(ix)
+            ShockV(ic,kc)=sv(ix)
+          enddo
+          do jc=1,Ny
+            do ic=1-overlap,nx_local+overlap
+              ix=max(1,min(Nx,I_offset(npx)+ic-1))
+              Ucons0(:,ic,jc,kc)=plane(:,ix,jc)
+              x_grid(ic,jc,kc)=WallSX(ic,kc)+WallNormalX(ic,kc)*h(ix)*Heta(ic,jc,kc)
+              y_grid(ic,jc,kc)=WallSY(ic,kc)+WallNormalY(ic,kc)*h(ix)*Heta(ic,jc,kc)
+            enddo
+          enddo
+        enddo
+      end block
+    else
+      ! Here we read the initial fields from previous simulation
+      ! in order to increase the efficient of the simulation
+      ! all the processes read the sepearated files simultaneously
+      if(MyId == 0) then
+        if (from_steady) then
+          write(*,'(A)')"We are reading the Steady fields from previous simulation"
+        else
+          write(*,'(A)')"Reading initial fields from "//trim(flow_restart_directory())
+        end if
+        inquire(file=trim(flow_restart_directory())//'/SF_Results00000.flowsfg', exist=dir_exists)
+         if (.not. dir_exists) then
+           write(*,'(A)')"Missing initial flow file: "//trim(flow_restart_directory())//'/SF_Results00000.flowsfg'
+           call MPI_Abort(MPI_COMM_WORLD,11,ierr)
          else
-           write(*,'(A)')"The CONT file exists, we will read the initial fields from it"
+           if (from_steady) then
+             write(*,'(A)')"The CONT file exists, we will read the steady state from it"
+           else
+             write(*,'(A)')"The CONT file exists, we will read the initial fields from it"
+           end if
          end if
-       end if     
+      endif
+
+      CALL MPI_Barrier(MPI_COMM_WORLD,ierr);
+
+        ! Read the previous results
+        write(filename_flow,'(A,"/",A,I5.5,A)')trim(flow_restart_directory()),trim(FilesForContinue),MyId,'.flowsfg'
+        if(MyId == 0 ) write(*,*)"Reading flow"
+        open(112,file=filename_flow,form='unformatted',status='old')
+         read(112)Ucons0
+         read(112)x_grid
+         read(112)y_grid
+         read(112)z_grid
+        close(112)
+        ! Read the previous shock informations
+        write(filename_shk,'(A,"/",A,I5.5,A)')trim(flow_restart_directory()),trim(FilesForContinue),MyId,'.shksfg'
+       if(MyId == 0 ) write(*,*)"Reading ShockH and ShockV"
+       open(113,file=filename_shk,form='unformatted',status='old')
+        read(113)ShockH
+        read(113)ShockV
+       close(113)
+
     endif
-    
-    CALL MPI_Barrier(MPI_COMM_WORLD,ierr);
-      
-      ! Read the previous results
-      write(filename_flow,'(A,"/",A,I5.5,A)')trim(flow_restart_directory()),trim(FilesForContinue),MyId,'.flowsfg'
-      if(MyId == 0 ) write(*,*)"Reading flow"
-      open(112,file=filename_flow,form='unformatted',status='old')
-       read(112)Ucons0
-       read(112)x_grid
-       read(112)y_grid
-       read(112)z_grid
-      close(112)
       ! Transfer the conservative variables to the basic variables
       do kc = 1, nz_local
        do jc = 1,Ny
@@ -82,14 +122,6 @@ subroutine Initial_Fields
         enddo
        enddo
       enddo
-
-      ! Read the previous shock informations
-      write(filename_shk,'(A,"/",A,I5.5,A)')trim(flow_restart_directory()),trim(FilesForContinue),MyId,'.shksfg'
-     if(MyId == 0 ) write(*,*)"Reading ShockH and ShockV"
-     open(113,file=filename_shk,form='unformatted',status='old')
-      read(113)ShockH
-      read(113)ShockV
-     close(113)
 
       ! Update the Jacobian
       call Calculate_Jaco
@@ -239,6 +271,7 @@ subroutine Initial_Fields
     call Parallel_Exchange_Surface(ShockH)
     call Parallel_Exchange_Surface(ShockV)
 
+  if(Steady_Run_Mode/=0)return
   if(.not.Phase_Locked.and.(AnalysisType/=Unsteady_NS_Analysis.or.Iteration_start<=1))call output_results
 
 end subroutine Initial_Fields

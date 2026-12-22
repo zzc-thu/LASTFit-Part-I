@@ -3,12 +3,13 @@ subroutine Calculate_Jaco
  use SF_CFD_Global
  implicit none
  integer::i,j,k
-    real(8)::gcl_a(3,3,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap),gcl_at(3,3,1-overlap:nx_local+overlap, &
-      & ny,1-overlap:nz_local+overlap),gcl_b(3,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
+    real(8)::gcl_a(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap,3,3),gcl_at(1-overlap:nx_local+overlap, &
+      & ny,1-overlap:nz_local+overlap,5),gcl_b(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap,3)
     real(8)::gcl_vol(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap),gcl_vt(1-overlap:nx_local+overlap,ny, &
-      & 1-overlap:nz_local+overlap),gcl_dr(3,3,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap),gcl_w(3, &
-      & 1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
-    real(8)::lf_sigma(3,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap),lf_alpha(3),gcl_dot
+      & 1-overlap:nz_local+overlap),gcl_dr(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap,3,3), &
+      & gcl_w(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap,3)
+real(8)::gcl_dot
+accepted_lf_alpha=0.d0
     call sf_halo_surface(shockh,nx_local,nz_local,overlap,1)
     call sf_halo_surface(shockv,nx_local,nz_local,overlap,1)
     do k=1-overlap,nz_local+overlap
@@ -17,48 +18,40 @@ subroutine Calculate_Jaco
       x_grid(i,j,k)=wallsx(i,k)+wallnormalx(i,k)*shockh(i,k)*heta(i,j,k)
       y_grid(i,j,k)=wallsy(i,k)+wallnormaly(i,k)*shockh(i,k)*heta(i,j,k)
       z_grid(i,j,k)=wallsz(i,k)+wallnormalz(i,k)*shockh(i,k)*heta(i,j,k)
-      gcl_w(1,i,j,k)=wallnormalx(i,k)*shockv(i,k)*heta(i,j,k)
-      gcl_w(2,i,j,k)=wallnormaly(i,k)*shockv(i,k)*heta(i,j,k)
-      gcl_w(3,i,j,k)=wallnormalz(i,k)*shockv(i,k)*heta(i,j,k)
+      gcl_w(i,j,k,1)=wallnormalx(i,k)*shockv(i,k)*heta(i,j,k)
+      gcl_w(i,j,k,2)=wallnormaly(i,k)*shockv(i,k)*heta(i,j,k)
+      gcl_w(i,j,k,3)=wallnormalz(i,k)*shockv(i,k)*heta(i,j,k)
     enddo
     enddo
     enddo
-    call sf_gcl_geometry(x_grid,y_grid,z_grid,gcl_w(1,:,:,:),gcl_w(2,:,:,:),gcl_w(3,:,:,:), &
-      nx_local,ny,nz_local,overlap,gcl_a,gcl_at,gcl_vol,gcl_vt,gcl_b,gcl_dr)
+    call sf_gcl_geometry(x_grid,y_grid,z_grid,gcl_w(:,:,:,1),gcl_w(:,:,:,2),gcl_w(:,:,:,3), nx_local,ny,nz_local, &
+      & overlap,gcl_a,gcl_at,gcl_vol,gcl_vt,gcl_b,gcl_dr,.true.)
     jaco=1.d0/gcl_vol
     invjacodt=gcl_vt
-    dxdxi=gcl_dr(1,1,:,:,:)
-    dydxi=gcl_dr(2,1,:,:,:)
-    dzdxi=gcl_dr(3,1,:,:,:)
-    dxdeta=gcl_dr(1,2,:,:,:)
-    dydeta=gcl_dr(2,2,:,:,:)
-    dzdeta=gcl_dr(3,2,:,:,:)
-    dxdzeta=gcl_dr(1,3,:,:,:)
-    dydzeta=gcl_dr(2,3,:,:,:)
-    dzdzeta=gcl_dr(3,3,:,:,:)
-    dxidx=jaco*gcl_a(1,1,:,:,:)
-    dxidy=jaco*gcl_a(1,2,:,:,:)
-    dxidz=jaco*gcl_a(1,3,:,:,:)
-    dxidt=jaco*gcl_b(1,:,:,:)
-    detadx=jaco*gcl_a(2,1,:,:,:)
-    detady=jaco*gcl_a(2,2,:,:,:)
-    detadz=jaco*gcl_a(2,3,:,:,:)
-    detadt=jaco*gcl_b(2,:,:,:)
-    dzetadx=jaco*gcl_a(3,1,:,:,:)
-    dzetady=jaco*gcl_a(3,2,:,:,:)
-    dzetadz=jaco*gcl_a(3,3,:,:,:)
-    dzetadt=jaco*gcl_b(3,:,:,:)
+    dxdxi=gcl_dr(:,:,:,1,1)
+    dydxi=gcl_dr(:,:,:,2,1)
+    dzdxi=gcl_dr(:,:,:,3,1)
+    dxdeta=gcl_dr(:,:,:,1,2)
+    dydeta=gcl_dr(:,:,:,2,2)
+    dzdeta=gcl_dr(:,:,:,3,2)
+    dxdzeta=gcl_dr(:,:,:,1,3)
+    dydzeta=gcl_dr(:,:,:,2,3)
+    dzdzeta=gcl_dr(:,:,:,3,3)
+    dxidx=jaco*gcl_a(:,:,:,1,1)
+    dxidy=jaco*gcl_a(:,:,:,1,2)
+    dxidz=jaco*gcl_a(:,:,:,1,3)
+    dxidt=jaco*gcl_b(:,:,:,1)
+    detadx=jaco*gcl_a(:,:,:,2,1)
+    detady=jaco*gcl_a(:,:,:,2,2)
+    detadz=jaco*gcl_a(:,:,:,2,3)
+    detadt=jaco*gcl_b(:,:,:,2)
+    dzetadx=jaco*gcl_a(:,:,:,3,1)
+    dzetady=jaco*gcl_a(:,:,:,3,2)
+    dzetadz=jaco*gcl_a(:,:,:,3,3)
+    dzetadt=jaco*gcl_b(:,:,:,3)
     nablaxi=sqrt(dxidx**2+dxidy**2+dxidz**2)
     nablaeta=sqrt(detadx**2+detady**2+detadz**2)
     nablazeta=sqrt(dzetadx**2+dzetady**2+dzetadz**2)
-    call sf_surf_x(shockhdxi,shockh,nx_local,nz_local,overlap)
-    call sf_halo_surface(shockhdxi,nx_local,nz_local,overlap,-1)
-    call sf_surf_z(shockhdzeta,shockh,nx_local,nz_local,overlap)
-    call sf_halo_surface(shockhdzeta,nx_local,nz_local,overlap,1)
-    call sf_surf_x(shockvdxi,shockv,nx_local,nz_local,overlap)
-    call sf_halo_surface(shockvdxi,nx_local,nz_local,overlap,-1)
-    call sf_surf_z(shockvdzeta,shockv,nx_local,nz_local,overlap)
-    call sf_halo_surface(shockvdzeta,nx_local,nz_local,overlap,1)
     j=ny
     do k=1-overlap,nz_local+overlap
     do i=1-overlap,nx_local+overlap
@@ -69,10 +62,10 @@ subroutine Calculate_Jaco
       shockytau(i,k)=wallnormaly(i,k)*shockv(i,k)
       shockztau(i,k)=wallnormalz(i,k)*shockv(i,k)
       shockvn(i,k)=shocknormalx(i,k)*shockxtau(i,k)+shocknormaly(i,k)*shockytau(i,k)+shocknormalz(i,k)*shockztau(i,k)
-      gcl_dot=shocknormalx(i,k)*gcl_at(2,1,i,j,k)+shocknormaly(i,k)*gcl_at(2,2,i,j,k)+shocknormalz(i,k)*gcl_at(2,3,i,j,k)
-      ax_tau(i,k)=jaco(i,j,k)*(gcl_at(2,1,i,j,k)-shocknormalx(i,k)*gcl_dot)/nablaeta(i,j,k)
-      ay_tau(i,k)=jaco(i,j,k)*(gcl_at(2,2,i,j,k)-shocknormaly(i,k)*gcl_dot)/nablaeta(i,j,k)
-      az_tau(i,k)=jaco(i,j,k)*(gcl_at(2,3,i,j,k)-shocknormalz(i,k)*gcl_dot)/nablaeta(i,j,k)
+      gcl_dot=shocknormalx(i,k)*gcl_at(i,j,k,2)+shocknormaly(i,k)*gcl_at(i,j,k,4)+shocknormalz(i,k)*gcl_at(i,j,k,5)
+      ax_tau(i,k)=jaco(i,j,k)*(gcl_at(i,j,k,2)-shocknormalx(i,k)*gcl_dot)/nablaeta(i,j,k)
+      ay_tau(i,k)=jaco(i,j,k)*(gcl_at(i,j,k,4)-shocknormaly(i,k)*gcl_dot)/nablaeta(i,j,k)
+      az_tau(i,k)=jaco(i,j,k)*(gcl_at(i,j,k,5)-shocknormalz(i,k)*gcl_dot)/nablaeta(i,j,k)
     enddo
     enddo
 
@@ -135,32 +128,14 @@ subroutine Calculate_Jaco_Implicit
     return
   endif
   ! remeshing
-    do kc = 1-overLAP,nz_local+overLAP
-      do jc = 1,Ny
-        do ic = 1-overLAP,nx_local+overLAP
-          X_grid(ic,jc,kc) = WallSx(ic,kc) + WallNormalX(ic,kc) * ShockH(ic,kc) * Heta(ic,jc,kc);
-          Y_grid(ic,jc,kc) = WallSy(ic,kc) + WallNormalY(ic,kc) * ShockH(ic,kc) * Heta(ic,jc,kc);
-          Z_grid(ic,jc,kc) = WallSz(ic,kc) + WallNormalZ(ic,kc) * ShockH(ic,kc) * Heta(ic,jc,kc);
-        end do
-      end do
-    end do
-    ! 
-    call Parallel_Exchange(X_grid)
-    call Parallel_Exchange(Y_grid)
-    call Parallel_Exchange(Z_grid)
-  
     ! calculate the ShockHdxi and ShockHdzeta
     call Parallel_Exchange_Surface(ShockH)
     call Cal_Deri_SurfDxi_5th_ce(ShockHdxi,    ShockH)
     call Cal_Deri_SurfDzeta_5th_ce(ShockHdzeta,ShockH)
-    call Parallel_Exchange_Surface(ShockHdxi)
-    call Parallel_Exchange_Surface(ShockHdzeta)
   
     call Parallel_Exchange_Surface(ShockV)
     call Cal_Deri_SurfDxi_5th_ce(ShockVdxi,    ShockV)
     call Cal_Deri_SurfDzeta_5th_ce(ShockVdzeta,ShockV)
-    call Parallel_Exchange_Surface(ShockVdxi)
-    call Parallel_Exchange_Surface(ShockVdzeta)
 
   ! Here we do not use finite difference to calculate
   ! the dxdxi, dxdeta, dxdzeta, dydxi, dydeta, dydzeta
@@ -171,9 +146,9 @@ subroutine Calculate_Jaco_Implicit
   ! calculated by finite difference.
   
     
-  do kc = 1-overLap, nz_local+overLAP
+  do kc = 1, nz_local
     do jc = 1, Ny
-      do ic = 1-overLAP, nx_local+overLAP
+      do ic = 1, nx_local
         dxdxi(ic,jc,kc) = WallSXdxi(ic,kc) + (WallNormalXdxi(ic,kc)*ShockH(ic,kc) + &
                                             & WallNormalX(ic,kc)*ShockHdxi(ic,kc)) * Heta(ic,jc,kc) &
                                            + WallNormalX(ic,kc) * ShockH(ic,kc) * HetaDxi(ic,jc,kc);
@@ -423,16 +398,16 @@ subroutine Calculate_Jaco_Implicit
 ! calculate the Shock Normal directions
   ! only along the jc = Ny surface
   jc = Ny
-  do kc = 1-overLAP, nz_local+overLAP
-    do ic = 1-overLAP, nx_local+overLAP
+  do kc = 1, nz_local
+    do ic = 1, nx_local
       ShockNormalX(ic,kc) = detadx(ic,jc,kc) / nablaeta(ic,jc,kc)
       ShockNormalY(ic,kc) = detady(ic,jc,kc) / nablaeta(ic,jc,kc)
       ShockNormalZ(ic,kc) = detadz(ic,jc,kc) / nablaeta(ic,jc,kc)
     enddo
   enddo
 
-  do kc = 1-overLAP,nz_local+overLAP
-    do ic = 1-overLAP,nx_local+overLAP
+  do kc = 1,nz_local
+    do ic = 1,nx_local
       do jc = 1,Ny
        X_tau = WallNormalX(ic,kc) * ShockV(ic,kc) * Heta(ic,jc,kc);
        Y_tau = WallNormalY(ic,kc) * ShockV(ic,kc) * Heta(ic,jc,kc);
@@ -455,8 +430,8 @@ subroutine Calculate_Jaco_Implicit
   enddo
 
   jc = Ny
-   do ic = 1-overLAP,nx_local+overLAP
-    do kc = 1-overLAP,nz_local+overLAP
+   do ic = 1,nx_local
+    do kc = 1,nz_local
       ShockXtaudxi = WallNormalXdxi(ic,kc) * ShockV(ic,kc) + WallNormalX(ic,kc) * ShockVdxi(ic,kc)
       ShockYtaudxi = WallNormalYdxi(ic,kc) * ShockV(ic,kc) + WallNormalY(ic,kc) * ShockVdxi(ic,kc)
       ShockZtaudxi = WallNormalZdxi(ic,kc) * ShockV(ic,kc) + WallNormalZ(ic,kc) * ShockVdxi(ic,kc)
@@ -481,25 +456,6 @@ subroutine Calculate_Jaco_Implicit
     enddo
    enddo
 
-  call Parallel_Exchange(Jaco)
-  call Parallel_Exchange(detadx)
-  call Parallel_Exchange(detady)   
-  call Parallel_Exchange(detadz)
-  call Parallel_Exchange(dxidx)
-  call Parallel_Exchange(dxidy)
-  call Parallel_Exchange(dxidz)
-  call Parallel_Exchange(dzetadx)
-  call Parallel_Exchange(dzetady)
-  call Parallel_Exchange(dzetadz)
-  call Parallel_Exchange(dxdxi)
-  call Parallel_Exchange(dydxi)
-  call Parallel_Exchange(dzdxi)
-  call Parallel_Exchange(dxdzeta)
-  call Parallel_Exchange(dydzeta)
-  call Parallel_Exchange(dzdzeta)
-  call Parallel_Exchange(dxdeta)
-  call Parallel_Exchange(dydeta)
-  call Parallel_Exchange(dzdeta)
 
 ! We need to check the Jacobian to see if every thing is correct
 !#ifdef DEBUG
@@ -516,386 +472,6 @@ end subroutine Calculate_Jaco_Implicit
 subroutine Singular_Calculate_Jaco
  call Calculate_Jaco
 end subroutine Singular_Calculate_Jaco
-    
-SUBROUTINE Parallel_Exchange_singularity_surface(f,f_total)
-  use SF_Constant,  only:ik,rk,overLAP,NumVar
-  use SF_Constant, only: ik, rk, overLap
-  use SF_CFD_Global, only: nx_local, nz_local, Ny, Nz
-  use MPI_Global,   only:npx,npz,i_offset,k_offset,MPI_COMM_WORLD,ierr,npz0,MPI_DOUBLE_PRECISION,MPI_SUM,NumProcess, &
-      & MyId,MPI_UNDEFINED,MPI_COMM_NULL,MPI_comm_npx0
-  !use mpi
-  implicit none
-  integer:: kc,ic,local_z,local_z_opposite
-  real( kind = rk )::f(1-overLap:nx_local+overLap,1-overLap:nz_local+overLap)
-  real( kind = rk )::f_total(1-overLap:nx_local+overLap,1-overLap:Nz+overLap)
-  real( kind = rk )::f_local_extended(1-overLap:nx_local+overLap,1-overLap:Nz+overLap)
-  character(len=8)  :: date 
-  character(len=10) :: time
-  !integer :: color,MPI_comm_npx0
-  !color = merge(0, MPI_UNDEFINED, npx == 0)  ! npx==0�Ľ���color=0������ΪMPI_UNDEFINED 
-  !call MPI_Comm_split(MPI_COMM_WORLD, color, MyId, MPI_comm_npx0, ierr) 
- 
-  f_local_extended = 0.0d0
-  
-  if(npx == 0) then
-    
-    do kc = 1,Nz_local
-           local_z = K_OFFSET(npz)+ kc - 1     
-       do ic = 1,overLap    
-           f_local_extended(ic,local_z) = f(ic,kc)
-       enddo
-    enddo
-        !call DATE_AND_TIME(date, time)
-        !WRITE(*,*) 'before', MyId+1, NumProcess, time
-        call MPI_ALLREDUCE(f_local_extended(1:overlap,1:Nz),f_total(1:overlap,1:Nz),overLap*Nz,MPI_DOUBLE_PRECISION, &
-      & MPI_SUM,MPI_comm_npx0,ierr)
-        ! call DATE_AND_TIME(date, time)
-        !WRITE(*,*) 'after', MyId+1, NumProcess, time  
-        !pause
-
-     
-     do kc = 1,Nz_local
-         local_z = K_OFFSET(npz)+ kc - 1
-         local_z_opposite = MOD(local_z+Nz/2-1,Nz)+1
-         do ic = 1,overLap
-             f(1-ic,kc) = f_total(ic,local_z_opposite)
-         enddo
-     enddo
-     
-      !call MPI_Comm_free(MPI_comm_npx0, ierr)
-      !MPI_comm_npx0 = MPI_COMM_NULL      
-  endif
-  
-    END SUBROUTINE Parallel_Exchange_singularity_surface 
-        
-SUBROUTINE Parallel_Exchange_singularity_surface_negative(f,f_total)
-  use SF_Constant,  only:ik,rk,overLAP,NumVar
-  use SF_Constant, only: ik, rk, overLap
-  use SF_CFD_Global, only: nx_local, nz_local, Ny, Nz
-  use MPI_Global,   only:npx,npz,i_offset,k_offset,MPI_COMM_WORLD,ierr,npz0,MPI_DOUBLE_PRECISION,MPI_SUM,NumProcess, &
-      & MyId,MPI_UNDEFINED,MPI_COMM_NULL,MPI_comm_npx0
-  !use mpi
-  implicit none
-  integer:: kc,ic,local_z,local_z_opposite
-  real( kind = rk )::f(1-overLap:nx_local+overLap,1-overLap:nz_local+overLap)
-  real( kind = rk )::f_total(1-overLap:nx_local+overLap,1-overLap:Nz+overLap)
-  real( kind = rk )::f_local_extended(1-overLap:nx_local+overLap,1-overLap:Nz+overLap)
-  !integer :: color, comm_npx0 
-  !color = merge(0, MPI_UNDEFINED, npx == 0)  ! npx==0�Ľ���color=0������ΪMPI_UNDEFINED 
-  !call MPI_Comm_split(MPI_COMM_WORLD, color, MyId, comm_npx0, ierr)   
- 
-  f_local_extended = 0.0d0
-  
-  if(npx == 0) then
-
-    do kc = 1,Nz_local
-           local_z = K_OFFSET(npz)+ kc - 1     
-       do ic = 1,overLap           
-           f_local_extended(ic,local_z) = f(ic,kc)
-       enddo
-    enddo   
- 
- call MPI_ALLREDUCE(f_local_extended(1:overlap,1:Nz),f_total(1:overlap,1:Nz),overLap*Nz,MPI_DOUBLE_PRECISION,MPI_SUM, &
-      & MPI_comm_npx0,ierr)
-
-
-     do kc = 1,Nz_local
-             local_z = K_OFFSET(npz)+ kc - 1
-             local_z_opposite = MOD(local_z+Nz/2-1,Nz)+1
-         do ic = 1,overLap
-             f(1-ic,kc) = -f_total(ic,local_z_opposite)
-         enddo
-     enddo
-     
-      !call MPI_Comm_free(MPI_comm_npx0, ierr)
-      !MPI_comm_npx0 = MPI_COMM_NULL    
-      
-  endif
-  
-END SUBROUTINE Parallel_Exchange_singularity_surface_negative
- 
- 
-    
-SUBROUTINE Parallel_Exchange_singularity(f,f_total)
-  use SF_Constant,  only:ik,rk,overLAP,NumVar
-  use SF_Constant, only: ik, rk, overLap
-  use SF_CFD_Global, only: nx_local, nz_local, Ny, Nz
-  use MPI_Global,   only:npx,npz,i_offset,k_offset,MPI_COMM_WORLD,ierr,npz0,MPI_DOUBLE_PRECISION,MPI_SUM,NumProcess, &
-      & MyId,MPI_UNDEFINED,MPI_COMM_NULL,MPI_comm_npx0
-  !use mpi
-  implicit none
-  integer:: kc,jc,ic,local_z,local_z_opposite
-  real( kind = rk )::f(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
-  real( kind = rk )::f_total(1-overLap:nx_local+overLap,1:Ny,1-overLap:Nz+overLap)
-  real( kind = rk )::f_local_extended(1-overLap:nx_local+overLap,1:Ny,1-overLap:Nz+overLap)
-  !integer :: color, comm_npx0 
-  !color = merge(0, MPI_UNDEFINED, npx == 0)  ! npx==0�Ľ���color=0������ΪMPI_UNDEFINED 
-  !call MPI_Comm_split(MPI_COMM_WORLD, color, MyId, comm_npx0, ierr)   
-  
-   f_local_extended = 0.0d0
-  
-  if(npx == 0) then
-
-    do kc = 1,Nz_local
-       local_z = K_OFFSET(npz)+ kc - 1  
-       do jc = 1,Ny
-         do ic = 1,overLap           
-            f_local_extended(ic,jc,local_z) = f(ic,jc,kc)
-         enddo
-       enddo
-    enddo 
- 
-call MPI_ALLREDUCE(f_local_extended(1:overlap,:,1:Nz),f_total(1:overlap,:,1:Nz),overLap*Ny*Nz,MPI_DOUBLE_PRECISION, &
-      & MPI_SUM,MPI_comm_npx0,ierr)
-  
-
-     do kc = 1,Nz_local
-          local_z = K_OFFSET(npz) + kc - 1
-          local_z_opposite = MOD(local_z+Nz/2-1,Nz)+1
-       do jc = 1,Ny     
-         do ic = 1,overLap         
-             f(1-ic,jc,kc) = f_total(ic,jc,local_z_opposite)
-         enddo
-       enddo
-     enddo
-     
-      !call MPI_Comm_free(MPI_comm_npx0, ierr)
-      !MPI_comm_npx0 = MPI_COMM_NULL 
-  endif
-
-  END SUBROUTINE Parallel_Exchange_singularity
-    
-    
-SUBROUTINE Parallel_Exchange_singularity_negative(f,f_total)
-  use SF_Constant,  only:ik,rk,overLAP,NumVar
-  use SF_Constant, only: ik, rk, overLap
-  use SF_CFD_Global, only: nx_local, nz_local, Ny, Nz
-  use MPI_Global,   only:npx,npz,i_offset,k_offset,MPI_COMM_WORLD,ierr,npz0,MPI_DOUBLE_PRECISION,MPI_SUM,NumProcess, &
-      & MyId,MPI_UNDEFINED,MPI_COMM_NULL,MPI_comm_npx0
-  !use mpi
-  implicit none
-  integer:: kc,jc,ic,local_z,local_z_opposite
-  real( kind = rk )::f(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
-  real( kind = rk )::f_total(1-overLap:nx_local+overLap,1:Ny,1-overLap:Nz+overLap)
-  real( kind = rk )::f_local_extended(1-overLap:nx_local+overLap,1:Ny,1-overLap:Nz+overLap)
-  !integer :: color, comm_npx0 
-  !color = merge(0, MPI_UNDEFINED, npx == 0)  ! npx==0�Ľ���color=0������ΪMPI_UNDEFINED 
-  !call MPI_Comm_split(MPI_COMM_WORLD, color, MyId, comm_npx0, ierr)   
-  
-   f_local_extended = 0.0d0
-  
-  if(npx == 0) then
-
-       do kc = 1,Nz_local
-           local_z = K_OFFSET(npz)+ kc - 1   
-          do jc = 1,Ny
-              do ic = 1,overLap
-                 f_local_extended(ic,jc,local_z) = f(ic,jc,kc)
-              enddo
-          enddo
-       enddo
-
-    call MPI_ALLREDUCE(f_local_extended(1:overlap,:,1:Nz),f_total(1:overlap,:,1:Nz),overLap*Ny*Nz,MPI_DOUBLE_PRECISION, &
-      & MPI_SUM,MPI_comm_npx0,ierr)
- 
-    do kc = 1,Nz_local
-          local_z = K_OFFSET(npz) + kc - 1
-          local_z_opposite = MOD(local_z+Nz/2-1,Nz)+1
-          do jc = 1,Ny
-              do ic = 1,overLap             
-                 f(1-ic,jc,kc) = -f_total(ic,jc,local_z_opposite)
-              enddo
-          enddo
-    enddo
-     
-     
-      !call MPI_Comm_free(MPI_comm_npx0, ierr)
-      !MPI_comm_npx0 = MPI_COMM_NULL 
-  endif
-END SUBROUTINE Parallel_Exchange_singularity_negative    
-    
-
-SUBROUTINE Parallel_Exchange_singularity_numvar(f,f_total)
-  use SF_Constant,  only:ik,rk,overLAP,NumVar
-  use SF_Constant, only: ik, rk, overLap
-  use SF_CFD_Global, only: nx_local, nz_local, Ny, Nz
-  use MPI_Global,   only:npx,npz,i_offset,k_offset,MPI_COMM_WORLD,ierr,npz0,MPI_DOUBLE_PRECISION,MPI_SUM,NumProcess, &
-      & MyId,MPI_UNDEFINED,MPI_COMM_NULL,MPI_comm_npx0
-  !use mpi
-  implicit none
-  integer:: kc,jc,ic,iVar,local_z,local_z_opposite
-  real( kind = rk )::f(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
-  real( kind = rk )::f_total(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:Nz+overLap)
-  real( kind = rk )::f_local_extended(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:Nz+overLap)
-  !integer :: color, comm_npx0 
-  !color = merge(0, MPI_UNDEFINED, npx == 0)  ! npx==0�Ľ���color=0������ΪMPI_UNDEFINED 
-  !call MPI_Comm_split(MPI_COMM_WORLD, color, MyId, comm_npx0, ierr)   
- 
-   f_local_extended = 0.0d0
-  
-  if(npx == 0) then
-    do kc = 1,Nz_local
-           local_z = K_OFFSET(npz)+ kc - 1 
-       do jc = 1,Ny
-         do ic = 1,overLap
-             do iVar = 1,NumVar
-                 f_local_extended(iVar,ic,jc,local_z) = f(iVar,ic,jc,kc)
-             enddo
-         enddo
-       enddo
-    enddo  
- 
-    call MPI_ALLREDUCE(f_local_extended(:,1:overlap,:,1:Nz),f_total(:,1:overlap,:,1:Nz),NumVar*overLap*Ny*Nz, &
-      & MPI_DOUBLE_PRECISION,MPI_SUM,MPI_comm_npx0,ierr)
-
-     do kc = 1,Nz_local
-             local_z = K_OFFSET(npz) + kc - 1
-             local_z_opposite = MOD(local_z+Nz/2-1,Nz)+1
-       do jc = 1,Ny
-         do ic = 1,overLap
-             do iVar = 1,NumVar             
-                 f(iVar,1-ic,jc,kc) = f_total(iVar,ic,jc,local_z_opposite)
-             enddo   
-         enddo
-       enddo  
-     enddo          
-      
-      !call MPI_Comm_free(MPI_comm_npx0, ierr)
-      !MPI_comm_npx0 = MPI_COMM_NULL      
-  endif
-  
-END SUBROUTINE Parallel_Exchange_singularity_numvar    
-    
-SUBROUTINE Parallel_Exchange_singularity_numvar_negative(f,f_total)
-  use SF_Constant,  only:ik,rk,overLAP,NumVar
-  use SF_Constant, only: ik, rk, overLap
-  use SF_CFD_Global, only: nx_local, nz_local, Ny, Nz
-  use MPI_Global,   only:npx,npz,i_offset,k_offset,MPI_COMM_WORLD,ierr,npz0,MPI_DOUBLE_PRECISION,MPI_SUM,NumProcess, &
-      & MyId,MPI_UNDEFINED,MPI_COMM_NULL,MPI_comm_npx0
-  !use mpi
-  implicit none
-  integer:: kc,jc,ic,iVar,local_z,local_z_opposite
-  real( kind = rk )::f(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
-  real( kind = rk )::f_total(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:Nz+overLap)
-  real( kind = rk )::f_local_extended(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:Nz+overLap)
-  !integer :: color, comm_npx0 
-  !color = merge(0, MPI_UNDEFINED, npx == 0)  ! npx==0�Ľ���color=0������ΪMPI_UNDEFINED 
-  !call MPI_Comm_split(MPI_COMM_WORLD, color, MyId, comm_npx0, ierr)  
-  
-   f_local_extended = 0.0d0
-  
-  if(npx == 0) then
-       do kc = 1,Nz_local
-           local_z = K_OFFSET(npz)+ kc - 1     
-        do jc = 1,Ny
-          do ic = 1,overLap
-            do iVar = 1,NumVar
-                 f_local_extended(iVar,ic,jc,local_z) = f(iVar,ic,jc,kc)
-            enddo
-          enddo 
-        enddo
-       enddo  
- 
-  call MPI_ALLREDUCE(f_local_extended(:,1:overlap,:,1:Nz),f_total(:,1:overlap,:,1:Nz),NumVar*overLap*Ny*Nz, &
-      & MPI_DOUBLE_PRECISION,MPI_SUM,MPI_comm_npx0,ierr)
-  
-
-           do kc = 1,Nz_local
-               local_z = K_OFFSET(npz) + kc - 1
-               local_z_opposite = MOD(local_z+Nz/2-1,Nz)+1
-              do jc = 1,Ny
-                  do ic = 1,overLap
-                      do iVar = 1,2                     
-                         f(iVar,1-ic,jc,kc) = -f_total(iVar,ic,jc,local_z_opposite)
-                      enddo
-                  enddo 
-              enddo
-           enddo     
-           
-           iVar = 3  
-           do kc = 1,Nz_local
-               local_z = K_OFFSET(npz) + kc - 1
-               local_z_opposite = MOD(local_z+Nz/2-1,Nz)+1
-              do jc = 1,Ny
-                  do ic = 1,overLap
-                         f(iVar,1-ic,jc,kc) = f_total(iVar,ic,jc,local_z_opposite)
-                  enddo 
-              enddo
-           enddo              
-     
-           do kc = 1,Nz_local
-               local_z = K_OFFSET(npz) + kc - 1
-               local_z_opposite = MOD(local_z+Nz/2-1,Nz)+1
-              do jc = 1,Ny
-                  do ic = 1,overLap
-                      do iVar = 4,5                     
-                         f(iVar,1-ic,jc,kc) = -f_total(iVar,ic,jc,local_z_opposite)
-                      enddo
-                  enddo 
-              enddo
-           enddo    
-
-
-      !call MPI_Comm_free(MPI_comm_npx0, ierr)
-      !MPI_comm_npx0 = MPI_COMM_NULL  
-      
-  endif
-  
-  END SUBROUTINE Parallel_Exchange_singularity_numvar_negative
-    
-  SUBROUTINE Parallel_Exchange_singularity_numvar_negative_1(f,f_total)
-  use SF_Constant,  only:ik,rk,overLAP,NumVar
-  use SF_Constant, only: ik, rk, overLap
-  use SF_CFD_Global, only: nx_local, nz_local, Ny, Nz,NumVar
-  use MPI_Global,   only:npx,npz,i_offset,k_offset,MPI_COMM_WORLD,ierr,npz0,MPI_DOUBLE_PRECISION,MPI_SUM,NumProcess, &
-      & MyId,MPI_UNDEFINED,MPI_COMM_NULL,MPI_comm_npx0
-  !use mpi
-  implicit none
-  integer:: kc,jc,ic,iVar,local_z,local_z_opposite
-  real( kind = rk )::f(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
-  real( kind = rk )::f_total(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:Nz+overLap)
-  real( kind = rk )::f_local_extended(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:Nz+overLap)
-  !integer :: color, comm_npx0 
-  !color = merge(0, MPI_UNDEFINED, npx == 0)  ! npx==0�Ľ���color=0������ΪMPI_UNDEFINED 
-  !call MPI_Comm_split(MPI_COMM_WORLD, color, MyId, comm_npx0, ierr)   
- 
-   f_local_extended = 0.0d0
-  
-  if(npx == 0) then
-
-    do kc = 1,Nz_local
-           local_z = K_OFFSET(npz)+ kc - 1     
-        do jc = 1,Ny
-          do ic = 1,overLap
-            do iVar = 1,NumVar
-                f_local_extended(iVar,ic,jc,local_z) = f(iVar,ic,jc,kc)
-            enddo
-          enddo 
-        enddo
-    enddo        
-
- 
-  call MPI_ALLREDUCE(f_local_extended(:,1:overlap,:,1:Nz),f_total(:,1:overlap,:,1:Nz),NumVar*overLap*Ny*Nz, &
-      & MPI_DOUBLE_PRECISION,MPI_SUM,MPI_comm_npx0,ierr)
-  
-           do kc = 1,Nz_local
-               local_z = K_OFFSET(npz) + kc - 1
-               local_z_opposite = MOD(local_z+Nz/2-1,Nz)+1
-              do jc = 1,Ny
-                  do ic = 1,overLap
-                      do iVar = 1,NumVar                     
-                         f(iVar,1-ic,jc,kc) = -f_total(iVar,ic,jc,local_z_opposite)
-                      enddo
-                  enddo 
-              enddo
-           enddo        
-  
-      !call MPI_Comm_free(MPI_comm_npx0, ierr)
-      !MPI_comm_npx0 = MPI_COMM_NULL      
-  endif
-  
-    END SUBROUTINE Parallel_Exchange_singularity_numvar_negative_1
-    
     
 subroutine Singular_Calculate_Jaco_Implicit
   ! This is the subroutine that calculate the derivatives with respect to the shock Height
@@ -923,13 +499,9 @@ subroutine Singular_Calculate_Jaco_Implicit
                           DetaxJDHzeta,DetayJDHzeta,DetazJDHzeta,DetatJDHzeta,&
                           DzetaxJDHxi,   DzetayJDHxi,   DzetazJDHxi,&
                           DxixJDHzeta, DxiyJDHzeta, DxizJDHzeta,DJDHxi,DJDHzeta,&
-                          ShockNormalX_steady,ShockNormalY_steady,ShockNormalZ_steady,AnalysisType,shockXtau_steady,&
-                          X_grid_total,Y_grid_total,Z_grid_total,&
-                          ShockH_total,ShockHdxi_total,ShockHdzeta_total,&
-                          ShockV_total,ShockVdxi_total,ShockVdzeta_total                          
+                          ShockNormalX_steady,ShockNormalY_steady,ShockNormalZ_steady,AnalysisType,shockXtau_steady
  
   ! some subroutines
-  use MPI_GLOBAL,    only: Parallel_Exchange_Surface,Parallel_Exchange
   use OutputParaView,only: output_jacobian
   use FD5_Order,     only: Cal_Deri_SurfDxi_5th_ce,Cal_Deri_SurfDzeta_5th_ce,Cal_Deri_Deta_5th_ce
   implicit none
@@ -951,44 +523,16 @@ subroutine Singular_Calculate_Jaco_Implicit
   real( kind = rk ) :: zxitau,zetatau,zzetatau
   
     ! remeshing
-    do kc = 1-overLAP,nz_local+overLAP
-      do jc = 1,Ny
-        do ic = 1-overLAP,nx_local+overLAP
-          X_grid(ic,jc,kc) = WallSx(ic,kc) + WallNormalX(ic,kc) * ShockH(ic,kc) * Heta(ic,jc,kc);
-          Y_grid(ic,jc,kc) = WallSy(ic,kc) + WallNormalY(ic,kc) * ShockH(ic,kc) * Heta(ic,jc,kc);
-          Z_grid(ic,jc,kc) = WallSz(ic,kc) + WallNormalZ(ic,kc) * ShockH(ic,kc) * Heta(ic,jc,kc);
-        end do
-      end do
-    end do
-    ! 
-    call Parallel_Exchange_singularity(X_grid,X_grid_total)
-    call Parallel_Exchange_singularity(Y_grid,Y_grid_total)
-    call Parallel_Exchange_singularity(Z_grid,Z_grid_total)
-    
-    call Parallel_Exchange(X_grid)
-    call Parallel_Exchange(Y_grid)
-    call Parallel_Exchange(Z_grid)
-  
     ! calculate the ShockHdxi and ShockHdzeta
-  call Parallel_Exchange_singularity_surface(shockH,ShockH_total) 
-  call Parallel_Exchange_Surface(ShockH)
+call sf_halo_surface(ShockH,nx_local,nz_local,overlap,1)
   call Cal_Deri_SurfDxi_5th_ce(ShockHdxi,    ShockH)
   call Cal_Deri_SurfDzeta_5th_ce(ShockHdzeta,ShockH)
   
-  call Parallel_Exchange_singularity_surface_negative(shockHdxi,ShockHdxi_total)
-  call Parallel_Exchange_singularity_surface(shockHdzeta,ShockHdzeta_total)
-  call Parallel_Exchange_Surface(ShockHdxi)
-  call Parallel_Exchange_Surface(ShockHdzeta)
   
-  call Parallel_Exchange_singularity_surface(shockV,ShockV_total)
-  call Parallel_Exchange_Surface(ShockV)
+call sf_halo_surface(ShockV,nx_local,nz_local,overlap,1)
   call Cal_Deri_SurfDxi_5th_ce(ShockVdxi,    ShockV)
   call Cal_Deri_SurfDzeta_5th_ce(ShockVdzeta,ShockV)
   
-  call Parallel_Exchange_singularity_surface_negative(shockVdxi,ShockVdxi_total)
-  call Parallel_Exchange_singularity_surface(shockVdzeta,ShockVdzeta_total)
-  call Parallel_Exchange_Surface(ShockVdxi)
-  call Parallel_Exchange_Surface(ShockVdzeta)
 
   ! Here we do not use finite difference to calculate
   ! the dxdxi, dxdeta, dxdzeta, dydxi, dydeta, dydzeta
@@ -999,9 +543,9 @@ subroutine Singular_Calculate_Jaco_Implicit
   ! calculated by finite difference.
   
     
-  do kc = 1-overLap, nz_local+overLAP
+  do kc = 1, nz_local
     do jc = 1, Ny
-      do ic = 1-overLAP, nx_local+overLAP
+      do ic = 1, nx_local
         dxdxi(ic,jc,kc) = WallSXdxi(ic,kc) + (WallNormalXdxi(ic,kc)*ShockH(ic,kc) + &
                                             & WallNormalX(ic,kc)*ShockHdxi(ic,kc)) * Heta(ic,jc,kc) &
                                            + WallNormalX(ic,kc) * ShockH(ic,kc) * HetaDxi(ic,jc,kc);
@@ -1251,8 +795,8 @@ subroutine Singular_Calculate_Jaco_Implicit
 ! calculate the Shock Normal directions
   ! only along the jc = Ny surface
   jc = Ny
-  do kc = 1-overLAP, nz_local+overLAP
-    do ic = 1-overLAP, nx_local+overLAP
+  do kc = 1, nz_local
+    do ic = 1, nx_local
       ShockNormalX(ic,kc) = detadx(ic,jc,kc) / nablaeta(ic,jc,kc)
       ShockNormalY(ic,kc) = detady(ic,jc,kc) / nablaeta(ic,jc,kc)
       ShockNormalZ(ic,kc) = detadz(ic,jc,kc) / nablaeta(ic,jc,kc)
@@ -1265,8 +809,8 @@ subroutine Singular_Calculate_Jaco_Implicit
       ShockNormalZ_steady = ShockNormalZ
   endif
   
-  do kc = 1-overLAP,nz_local+overLAP
-    do ic = 1-overLAP,nx_local+overLAP
+  do kc = 1,nz_local
+    do ic = 1,nx_local
       do jc = 1,Ny
        X_tau = WallNormalX(ic,kc) * ShockV(ic,kc) * Heta(ic,jc,kc);
        Y_tau = WallNormalY(ic,kc) * ShockV(ic,kc) * Heta(ic,jc,kc);
@@ -1291,8 +835,8 @@ subroutine Singular_Calculate_Jaco_Implicit
   endif
   
   jc = Ny
-   do ic = 1-overLAP,nx_local+overLAP
-    do kc = 1-overLAP,nz_local+overLAP
+   do ic = 1,nx_local
+    do kc = 1,nz_local
       ShockXtaudxi = WallNormalXdxi(ic,kc) * ShockV(ic,kc) + WallNormalX(ic,kc) * ShockVdxi(ic,kc)
       ShockYtaudxi = WallNormalYdxi(ic,kc) * ShockV(ic,kc) + WallNormalY(ic,kc) * ShockVdxi(ic,kc)
       ShockZtaudxi = WallNormalZdxi(ic,kc) * ShockV(ic,kc) + WallNormalZ(ic,kc) * ShockVdxi(ic,kc)
@@ -1317,42 +861,6 @@ subroutine Singular_Calculate_Jaco_Implicit
     enddo
    enddo
 
-  call Parallel_Exchange(Jaco)
-  call Parallel_Exchange(detadx)
-  call Parallel_Exchange(detady)   
-  call Parallel_Exchange(detadz)
-  call Parallel_Exchange(dxidx)
-  call Parallel_Exchange(dxidy)
-  call Parallel_Exchange(dxidz)
-  call Parallel_Exchange(dzetadx)
-  call Parallel_Exchange(dzetady)
-  call Parallel_Exchange(dzetadz)
-  call Parallel_Exchange(dxdxi)
-  call Parallel_Exchange(dydxi)
-  call Parallel_Exchange(dzdxi)
-  call Parallel_Exchange(dxdzeta)
-  call Parallel_Exchange(dydzeta)
-  call Parallel_Exchange(dzdzeta)
-  call Parallel_Exchange(dxdeta)
-  call Parallel_Exchange(dydeta)
-  call Parallel_Exchange(dzdeta)
-  call Parallel_Exchange(invJacodt)
-  call Parallel_Exchange(nablaxi)
-  call Parallel_Exchange(nablazeta)
-  call Parallel_Exchange(nablaeta)
-  call Parallel_Exchange_surface(ShockNormalX)
-  call Parallel_Exchange_surface(ShockNormalY)
-  call Parallel_Exchange_surface(ShockNormalZ)
-  call Parallel_Exchange(dxidt)
-  call Parallel_Exchange(detadt)
-  call Parallel_Exchange(dzetadt)
-  call Parallel_Exchange_surface(ShockXtau)
-  call Parallel_Exchange_surface(ShockYtau)
-  call Parallel_Exchange_surface(ShockZtau)
-  call Parallel_Exchange_surface(ax_tau)
-  call Parallel_Exchange_surface(ay_tau)
-  call Parallel_Exchange_surface(az_tau)
-  call Parallel_Exchange_surface(shockVN)
 
 ! We need to check the Jacobian to see if every thing is correct
 !#ifdef DEBUG
@@ -1368,116 +876,164 @@ end subroutine Singular_Calculate_Jaco_Implicit
 
 ! Conservative space/time metric primal; Cartesian component x is the volume potential.
 ! All discrete curls use the SAME tensor-product derivative as the flux centre.
-subroutine sf_gcl_geometry(x,y,z,wx,wy,wz,nx,ny,nz,overlap,a,at,volume,volumet,b,dr)
+subroutine sf_gcl_geometry(x,y,z,wx,wy,wz,nx,ny,nz,overlap,a,at,volume,volumet,b,dr,need_dr)
  implicit none
  integer,intent(in)::nx,ny,nz,overlap
+ logical,intent(in)::need_dr
+ ! Store the spatial dimensions first so that each scalar field is contiguous.
+ ! at contains the three components for A_x and only the eta components for A_y,A_z.
  real(8),intent(in)::x(1-overlap:nx+overlap,ny,1-overlap:nz+overlap),y(1-overlap:nx+overlap,ny,1-overlap:nz+overlap), &
       & z(1-overlap:nx+overlap,ny,1-overlap:nz+overlap),wx(1-overlap:nx+overlap,ny,1-overlap:nz+overlap), &
       & wy(1-overlap:nx+overlap,ny,1-overlap:nz+overlap),wz(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
- real(8),intent(out)::a(3,3,1-overlap:nx+overlap,ny,1-overlap:nz+overlap),at(3,3,1-overlap:nx+overlap,ny, &
-      & 1-overlap:nz+overlap),volume(1-overlap:nx+overlap,ny,1-overlap:nz+overlap),volumet(1-overlap:nx+overlap,ny, &
-      & 1-overlap:nz+overlap),b(3,1-overlap:nx+overlap,ny,1-overlap:nz+overlap),dr(3,3,1-overlap:nx+overlap,ny, &
-      & 1-overlap:nz+overlap)
- real(8)::dx(3,1-overlap:nx+overlap,ny,1-overlap:nz+overlap),dy(3,1-overlap:nx+overlap,ny,1-overlap:nz+overlap),dz(3, &
-      & 1-overlap:nx+overlap,ny,1-overlap:nz+overlap),dwy(3,1-overlap:nx+overlap,ny,1-overlap:nz+overlap),dwz(3, &
-      & 1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
- real(8)::pot(3,1-overlap:nx+overlap,ny,1-overlap:nz+overlap),tpot(3,1-overlap:nx+overlap,ny,1-overlap:nz+overlap),p(3, &
-      & 1-overlap:nx+overlap,ny,1-overlap:nz+overlap),ct(3,1-overlap:nx+overlap,ny,1-overlap:nz+overlap), &
-      & da(1-overlap:nx+overlap,ny,1-overlap:nz+overlap),dt(1-overlap:nx+overlap,ny,1-overlap:nz+overlap), &
-      & s(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
- integer::d,p0
+ real(8),intent(out)::a(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3,3),at(1-overlap:nx+overlap,ny, &
+      & 1-overlap:nz+overlap,5),volume(1-overlap:nx+overlap,ny,1-overlap:nz+overlap),volumet(1-overlap:nx+overlap,ny, &
+      & 1-overlap:nz+overlap),b(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3),dr(1-overlap:nx+overlap,ny, &
+      & 1-overlap:nz+overlap,3,3)
+ real(8)::dwy(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3),dwz(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+ real(8)::pot(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3),tpot(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), &
+      & ct(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), da(1-overlap:nx+overlap,ny,1-overlap:nz+overlap), &
+      & dt(1-overlap:nx+overlap,ny,1-overlap:nz+overlap), s(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+ integer::d,p0,coord_mode
  ! Raw coordinates include a possible affine-periodic z component (regular model).
+ ! With no publication the curl exchanges its own products. The x gradient
+ ! is then unused and y,z derivatives are needed only on physical points.
+ coord_mode=merge(1,3,need_dr)
  do d=1,3
-   call sf_metric_grad(dx(d,:,:,:),x,d,1,1,nx,ny,nz,overlap)
-   call sf_metric_grad(dy(d,:,:,:),y,d,1,1,nx,ny,nz,overlap)
-   call sf_metric_grad(dz(d,:,:,:),z,d,1,1,nx,ny,nz,overlap)
-   call sf_metric_grad(dwy(d,:,:,:),wy,d,1,0,nx,ny,nz,overlap)
-   call sf_metric_grad(dwz(d,:,:,:),wz,d,1,0,nx,ny,nz,overlap)
- enddo
- do d=1,3
-   dr(1,d,:,:,:)=dx(d,:,:,:);dr(2,d,:,:,:)=dy(d,:,:,:);dr(3,d,:,:,:)=dz(d,:,:,:)
+   if(need_dr)call sf_metric_grad(dr(:,:,:,1,d),x,d,1,1,nx,ny,nz,overlap)
+   call sf_metric_grad(dr(:,:,:,2,d),y,d,1,coord_mode,nx,ny,nz,overlap)
+   call sf_metric_grad(dr(:,:,:,3,d),z,d,1,coord_mode,nx,ny,nz,overlap)
+   if(d/=2)call sf_metric_grad(dwy(:,:,:,d),wy,d,1,2,nx,ny,nz,overlap)
+   call sf_metric_grad(dwz(:,:,:,d),wz,d,1,2,nx,ny,nz,overlap)
  enddo
  ! A_x=curl(y grad z), A_y=-curl(x grad z), A_z=curl(x grad y).
  ! Avoid multiplying by unwrapped z itself, so regular periodic extrusion is valid.
  do d=1,3
-   pot(d,:,:,:)=y*dz(d,:,:,:)
-   tpot(d,:,:,:)=wy*dz(d,:,:,:)+y*dwz(d,:,:,:)
+   pot(:,:,:,d)=y*dr(:,:,:,3,d)
+   tpot(:,:,:,d)=wy*dr(:,:,:,3,d)+y*dwz(:,:,:,d)
  enddo
- call sf_metric_curl(pot,nx,ny,nz,overlap,a(:,1,:,:,:))
- call sf_metric_curl(tpot,nx,ny,nz,overlap,at(:,1,:,:,:))
+ call sf_metric_curl(pot,nx,ny,nz,overlap,a(:,:,:,:,1))
+ call sf_metric_curl(tpot,nx,ny,nz,overlap,at(:,:,:,1:3))
+ ! T_t=wy grad z+y grad wz-grad(y wz); curl(T_t)=d A_x/dt exactly.
+ ! The subtracted discrete gradient restores the correct continuum grid flux.
+ s=y*wz
  do d=1,3
-   pot(d,:,:,:)=-x*dz(d,:,:,:)
-   tpot(d,:,:,:)=-wx*dz(d,:,:,:)-x*dwz(d,:,:,:)
+   call sf_metric_grad(da,s,d,1,2,nx,ny,nz,overlap)
+   pot(:,:,:,d)=x*(tpot(:,:,:,d)-da)
  enddo
- call sf_metric_curl(pot,nx,ny,nz,overlap,a(:,2,:,:,:))
- call sf_metric_curl(tpot,nx,ny,nz,overlap,at(:,2,:,:,:))
+ call sf_metric_curl(pot,nx,ny,nz,overlap,ct)
  do d=1,3
-   pot(d,:,:,:)=x*dy(d,:,:,:)
-   tpot(d,:,:,:)=wx*dy(d,:,:,:)+x*dwy(d,:,:,:)
+   pot(:,:,:,d)=-x*dr(:,:,:,3,d)
+   if(d/=2)tpot(:,:,:,d)=-wx*dr(:,:,:,3,d)-x*dwz(:,:,:,d)
  enddo
- call sf_metric_curl(pot,nx,ny,nz,overlap,a(:,3,:,:,:))
- call sf_metric_curl(tpot,nx,ny,nz,overlap,at(:,3,:,:,:))
+ call sf_metric_curl(pot,nx,ny,nz,overlap,a(:,:,:,:,2))
+ call sf_metric_curl_eta(tpot,nx,ny,nz,overlap,at(:,:,:,4))
+ do d=1,3
+   pot(:,:,:,d)=x*dr(:,:,:,2,d)
+   if(d/=2)tpot(:,:,:,d)=wx*dr(:,:,:,2,d)+x*dwy(:,:,:,d)
+ enddo
+ call sf_metric_curl(pot,nx,ny,nz,overlap,a(:,:,:,:,3))
+ call sf_metric_curl_eta(tpot,nx,ny,nz,overlap,at(:,:,:,5))
  ! V=div(x A_x). Differentiate this exact DISCRETE definition in time.
  volume=0.d0;volumet=0.d0
  do d=1,3
    p0=-1
    if(d==1)p0=1
-   s=x*a(d,1,:,:,:)
-   call sf_metric_grad(da,s,d,p0,0,nx,ny,nz,overlap)
-   s=wx*a(d,1,:,:,:)+x*at(d,1,:,:,:)
-   call sf_metric_grad(dt,s,d,p0,0,nx,ny,nz,overlap)
+   s=x*a(:,:,:,d,1)
+   call sf_metric_grad(da,s,d,p0,2,nx,ny,nz,overlap)
+   s=wx*a(:,:,:,d,1)+x*at(:,:,:,d)
+   call sf_metric_grad(dt,s,d,p0,2,nx,ny,nz,overlap)
    volume=volume+da;volumet=volumet+dt
  enddo
- ! T_t=wy grad z+y grad wz-grad(y wz); curl(T_t)=d A_x/dt exactly.
- ! The subtracted discrete gradient restores the correct continuum grid flux.
- s=y*wz
+ ! Each summand has odd pole parity after differentiation. The same
+ ! linear halo extension applies to the sum, including at physical ends.
+ call sf_metric_finish(volume,-1,nx,ny,nz,overlap)
+ call sf_metric_finish(volumet,-1,nx,ny,nz,overlap)
  do d=1,3
-   call sf_metric_grad(da,s,d,1,0,nx,ny,nz,overlap)
-   p(d,:,:,:)=wy*dz(d,:,:,:)+y*dwz(d,:,:,:)-da
-   pot(d,:,:,:)=x*p(d,:,:,:)
- enddo
- call sf_metric_curl(pot,nx,ny,nz,overlap,ct)
- do d=1,3
-   b(d,:,:,:)=-wx*a(d,1,:,:,:)-x*at(d,1,:,:,:)+ct(d,:,:,:)
+   b(:,:,:,d)=-wx*a(:,:,:,d,1)-x*at(:,:,:,d)+ct(:,:,:,d)
  enddo
 end subroutine sf_gcl_geometry
 
+! Curl inputs are disposable products. Exchange only the directions
+! needed by the next stencil, without copying each product into a scratch field.
 subroutine sf_metric_curl(p,nx,ny,nz,overlap,c)
+ use MPI_Global,only:exchange_boundary_z
  implicit none
  integer,intent(in)::nx,ny,nz,overlap
- real(8),intent(in)::p(3,1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
- real(8),intent(out)::c(3,1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+ real(8),intent(inout)::p(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+ real(8),intent(out)::c(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
  real(8)::a(1-overlap:nx+overlap,ny,1-overlap:nz+overlap),b(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
- call sf_metric_grad(a,p(3,:,:,:),2,1,0,nx,ny,nz,overlap)
- call sf_metric_grad(b,p(2,:,:,:),3,1,0,nx,ny,nz,overlap)
- c(1,:,:,:)=a-b
- call sf_metric_grad(a,p(1,:,:,:),3,-1,0,nx,ny,nz,overlap)
- call sf_metric_grad(b,p(3,:,:,:),1,1,0,nx,ny,nz,overlap)
- c(2,:,:,:)=a-b
- call sf_metric_grad(a,p(2,:,:,:),1,1,0,nx,ny,nz,overlap)
- call sf_metric_grad(b,p(1,:,:,:),2,-1,0,nx,ny,nz,overlap)
- c(3,:,:,:)=a-b
+ call sf_grad_y(a,p(:,:,:,3),nx,ny,nz,overlap)
+ call exchange_boundary_z(p(:,:,:,2),faces_only=.true.)
+ call sf_grad_z(b,p(:,:,:,2),nx,ny,nz,overlap)
+ c(:,:,:,1)=a-b
+ call sf_metric_finish(c(:,:,:,1),1,nx,ny,nz,overlap)
+ call sf_metric_curl_eta(p,nx,ny,nz,overlap,c(:,:,:,2))
+ call sf_halo_x_scalar(p(:,:,:,2),nx,ny,nz,overlap,1)
+ call sf_grad_x(a,p(:,:,:,2),nx,ny,nz,overlap)
+ call sf_grad_y(b,p(:,:,:,1),nx,ny,nz,overlap)
+ c(:,:,:,3)=a-b
+ call sf_metric_finish(c(:,:,:,3),-1,nx,ny,nz,overlap)
 end subroutine sf_metric_curl
+
+subroutine sf_metric_curl_eta(p,nx,ny,nz,overlap,c)
+ use MPI_Global,only:exchange_boundary_z
+ implicit none
+ integer,intent(in)::nx,ny,nz,overlap
+ real(8),intent(inout)::p(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+ real(8),intent(out)::c(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+ real(8)::b(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+ call exchange_boundary_z(p(:,:,:,1),faces_only=.true.)
+ call sf_grad_z(c,p(:,:,:,1),nx,ny,nz,overlap)
+ call sf_halo_x_scalar(p(:,:,:,3),nx,ny,nz,overlap,1)
+ call sf_grad_x(b,p(:,:,:,3),nx,ny,nz,overlap)
+ c=c-b
+ call sf_metric_finish(c,-1,nx,ny,nz,overlap)
+end subroutine sf_metric_curl_eta
 
 ! MPI/FD callbacks with exact tangent actions; no differentiated solver state.
 subroutine sf_metric_grad(df,f,dir,parity,raw,nx,ny,nz,overlap)
- use SF_CFD_Global,only:modeltype
- use MPI_Global,only:npx,npx0
+use MPI_Global,only:exchange_boundary_z
  implicit none
  integer,intent(in)::dir,parity,raw,nx,ny,nz,overlap
  real(8),intent(in)::f(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
  real(8),intent(out)::df(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
  real(8)::tmp(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
- integer::pout,g
- tmp=f
- if(raw==0)call sf_halo_scalar(tmp,nx,ny,nz,overlap,parity)
- select case(dir)
- case(1);call sf_grad_x(df,tmp,nx,ny,nz,overlap)
- case(2);call sf_grad_y(df,tmp,nx,ny,nz,overlap)
- case(3);call sf_grad_z(df,tmp,nx,ny,nz,overlap)
- end select
+integer::pout
+! Bit 0 selects already padded inputs. Bit 1 defers the output halo
+! until the next product or the completed divergence.
+select case(dir)
+case(1)
+    if(btest(raw,0))then
+        call sf_grad_x(df,f,nx,ny,nz,overlap)
+    else
+        tmp=f
+        call sf_halo_x_scalar(tmp,nx,ny,nz,overlap,parity)
+        call sf_grad_x(df,tmp,nx,ny,nz,overlap)
+    endif
+case(2)
+    call sf_grad_y(df,f,nx,ny,nz,overlap)
+case(3)
+    if(btest(raw,0))then
+        call sf_grad_z(df,f,nx,ny,nz,overlap)
+    else
+        tmp=f
+        call exchange_boundary_z(tmp,faces_only=.true.)
+        call sf_grad_z(df,tmp,nx,ny,nz,overlap)
+    endif
+end select
+if(btest(raw,1))return
  pout=parity
  if(dir==1)pout=-parity
+call sf_metric_finish(df,pout,nx,ny,nz,overlap)
+end subroutine sf_metric_grad
+
+subroutine sf_metric_finish(df,pout,nx,ny,nz,overlap)
+use SF_CFD_Global,only:modeltype
+use MPI_Global,only:npx,npx0
+implicit none
+integer,intent(in)::pout,nx,ny,nz,overlap
+real(8),intent(inout)::df(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+integer::g
  call sf_halo_scalar(df,nx,ny,nz,overlap,pout)
  ! Physical radial end ghosts are not used by the one-sided closures, but
  ! must remain finite when geometric products/primitive fluxes are formed.
@@ -1503,59 +1059,96 @@ subroutine sf_metric_grad_d(df,dfd,f,fd,dir,parity,raw,nx,ny,nz,overlap)
  call sf_metric_grad(dfd,fd,dir,parity,raw,nx,ny,nz,overlap)
 end subroutine
 
-subroutine sf_lf_bound(alpha,sigma,nx,ny,nz,overlap)
+subroutine sf_lf_bounds(alpha,sigma,nx,ny,nz,overlap)
  use SF_CFD_Global,only:global_nx=>nx,global_ny=>ny,global_nz=>nz
  use MPI_Global,only:MPI_DOUBLE_PRECISION,MPI_MAX,MPI_SUM,MPI_COMM_WORLD,ierr
  implicit none
  integer,intent(in)::nx,ny,nz,overlap
- real(8),intent(in)::sigma(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
- real(8),intent(out)::alpha
- integer::power
- real(8)::localmax,scale,localsum,totalsum
+ real(8),intent(in)::sigma(3,1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+ real(8),intent(out)::alpha(3)
+ integer::power,d
+ real(8)::localmax(3),scale(3),localsum(3),totalsum(3)
  power=max(16,2*ceiling(log(real(global_nx,8)*global_ny*global_nz)/log(2.d0)))
  ! Smooth mesh-dependent lp bound >= every point speed, constant in the differenced direction.
  ! power >= 2 log2(N) bounds the norm inflation by sqrt(2), uniformly in mesh size.
  ! max is ONLY a scaling device; the lp result is smooth and its derivative below
  ! includes all ranks. No numerical flux coefficient is frozen in differentiation.
- localmax=maxval(abs(sigma(1:nx,:,1:nz)))
- call MPI_Allreduce(localmax,scale,1,MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ierr)
- if(scale==0.d0)then
-   alpha=0.d0
- else
-   localsum=sum((sigma(1:nx,:,1:nz)/scale)**power)
-   call MPI_Allreduce(localsum,totalsum,1,MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ierr)
-   alpha=scale*totalsum**(1.d0/power)
- endif
+ do d=1,3
+   localmax(d)=maxval(abs(sigma(d,1:nx,:,1:nz)))
+ enddo
+ call MPI_Allreduce(localmax,scale,3,MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ierr)
+ localsum=0.d0
+ do d=1,3
+   if(scale(d)>0.d0)localsum(d)=sum((sigma(d,1:nx,:,1:nz)/scale(d))**power)
+ enddo
+ call MPI_Allreduce(localsum,totalsum,3,MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ierr)
+ alpha=scale*totalsum**(1.d0/power)
 end subroutine
 
-subroutine sf_lf_bound_d(alpha,alphad,sigma,sigmad,nx,ny,nz,overlap)
- use SF_CFD_Global,only:global_nx=>nx,global_ny=>ny,global_nz=>nz
- use MPI_Global,only:MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ierr
+subroutine sf_lf_bounds_d(alpha,alphad,sigma,sigmad,nx,ny,nz,overlap)
+use SF_CFD_Global,only:global_nx=>nx,global_ny=>ny,global_nz=>nz, &
+    lf_linearizing,lf_linear_ready,lf_linear_scale,lf_linear_alpha,lf_linear_factor
+use MPI_Global,only:MPI_DOUBLE_PRECISION,MPI_SUM,MPI_MAX,MPI_COMM_WORLD,ierr
  implicit none
  integer,intent(in)::nx,ny,nz,overlap
- real(8),intent(in)::sigma(1-overlap:nx+overlap,ny,1-overlap:nz+overlap),sigmad(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
- real(8),intent(out)::alpha,alphad
- integer::power
- real(8)::localsum
- power=max(16,2*ceiling(log(real(global_nx,8)*global_ny*global_nz)/log(2.d0)))
- call sf_lf_bound(alpha,sigma,nx,ny,nz,overlap)
- alphad=0.d0
- if(alpha>0.d0)then
-   localsum=sum((sigma(1:nx,:,1:nz)/alpha)**(power-1)*sigmad(1:nx,:,1:nz))
-   call MPI_Allreduce(localsum,alphad,1,MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ierr)
- endif
+ real(8),intent(in)::sigma(3,1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+ real(8),intent(in)::sigmad(3,1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+ real(8),intent(out)::alpha(3),alphad(3)
+ integer::power,d
+real(8)::localmax(3),scale(3),factor(3),part(6),total(6)
+logical::reuse
+power=max(16,2*ceiling(log(real(global_nx,8)*global_ny*global_nz)/log(2.d0)))
+reuse=lf_linearizing.and.lf_linear_ready
+if(reuse)then
+    scale=lf_linear_scale
+    alpha=lf_linear_alpha
+    factor=lf_linear_factor
+else
+    do d=1,3
+        localmax(d)=maxval(abs(sigma(d,1:nx,:,1:nz)))
+    enddo
+    call MPI_Allreduce(localmax,scale,3,MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ierr)
+endif
+! With S = sum((sigma/scale)**p), d(alpha) is the directional sum
+! times S**(1/p-1). Only the directional sum depends on the Krylov vector.
+part=0.d0
+do d=1,3
+    if(scale(d)<=0.d0)cycle
+    part(d)=sum((sigma(d,1:nx,:,1:nz)/scale(d))**(power-1)*sigmad(d,1:nx,:,1:nz))
+    if(.not.reuse)part(d+3)=sum((sigma(d,1:nx,:,1:nz)/scale(d))**power)
+enddo
+call MPI_Allreduce(part,total,merge(3,6,reuse),MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ierr)
+if(.not.reuse)then
+    alpha=scale*total(4:6)**(1.d0/power)
+    factor=0.d0
+    do d=1,3
+        if(total(d+3)>0.d0)factor(d)=total(d+3)**(1.d0/power-1.d0)
+    enddo
+    if(lf_linearizing)then
+        lf_linear_scale=scale
+        lf_linear_alpha=alpha
+        lf_linear_factor=factor
+        lf_linear_ready=.true.
+    endif
+endif
+alphad=total(1:3)*factor
 end subroutine
 
 subroutine sf_global_lf_rates(alpha)
  use SF_Constant,only:overlap,LaxFriSmall
  use SF_CFD_Global,only:nx_local,ny,nz_local,cs,bigu_xi,bigu_eta,bigu_zeta,nablaxi,nablaeta,nablazeta,jaco
+use SF_CFD_Global,only:accepted_lf_alpha
  implicit none
  real(8),intent(out)::alpha(3)
- real(8)::speed(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
- speed=(sqrt(bigu_xi**2+(LaxFriSmall*cs*nablaxi)**2)+cs*nablaxi)/jaco
- call sf_lf_bound(alpha(1),speed,nx_local,ny,nz_local,overlap)
- speed=(sqrt(bigu_eta**2+(LaxFriSmall*cs*nablaeta)**2)+cs*nablaeta)/jaco
- call sf_lf_bound(alpha(2),speed,nx_local,ny,nz_local,overlap)
- speed=(sqrt(bigu_zeta**2+(LaxFriSmall*cs*nablazeta)**2)+cs*nablazeta)/jaco
- call sf_lf_bound(alpha(3),speed,nx_local,ny,nz_local,overlap)
+ real(8)::speed(3,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
+! The accepted implicit residual already reduced these same three speeds.
+! Calculate_Jaco and sf_project_global invalidate them when the state changes.
+if(all(accepted_lf_alpha>0.d0))then
+    alpha=accepted_lf_alpha
+    return
+endif
+ speed(1,:,:,:)=(sqrt(bigu_xi**2+(LaxFriSmall*cs*nablaxi)**2)+cs*nablaxi)/jaco
+ speed(2,:,:,:)=(sqrt(bigu_eta**2+(LaxFriSmall*cs*nablaeta)**2)+cs*nablaeta)/jaco
+ speed(3,:,:,:)=(sqrt(bigu_zeta**2+(LaxFriSmall*cs*nablazeta)**2)+cs*nablazeta)/jaco
+ call sf_lf_bounds(alpha,speed,nx_local,ny,nz_local,overlap)
 end subroutine

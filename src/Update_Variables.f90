@@ -60,12 +60,7 @@ subroutine sf_project_given_normal(q,sv,snx,sny,snz,wnx,wny,wnz, &
  if(model == 1 .and. px == 0 .and. scheme == 1)then
    do k=1,nz
    do j=2,ny-1
-     if(scheme == 5)then
-       prim(1:5,1,j,k)=4.d0*prim(1:5,2,j,k)-6.d0*prim(1:5,3,j,k) &
-                     +4.d0*prim(1:5,4,j,k)-prim(1:5,5,j,k)
-     else
        prim(1:5,1,j,k)=prim(1:5,2,j,k)
-     endif
      prim(6,1,j,k)=gamma*mach**2*prim(5,1,j,k)/prim(1,1,j,k)
    enddo
    enddo

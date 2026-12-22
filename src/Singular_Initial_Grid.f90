@@ -12,10 +12,6 @@ subroutine Singular_Initial_Grid
   use SF_CFD_Global,only: WallNormalXdxi,WallNormalYdxi,WallNormalZdxi
   use SF_CFD_Global,only: WallNormalXdzeta,WallNormalYdzeta,WallNormalZdzeta
   use SF_CFD_Global,only: ShockH,ShockV,X_grid,Y_grid,Z_grid,Lz_start,Lz_end
-  use SF_CFD_Global,only: WallSX_total,WallSY_total,WallSZ_total,WallNormalX_total,WallNormalY_total,WallNormalZ_total,&
-      &shockH_total,shockV_total,X_grid_total,Y_grid_total,Z_grid_total,WallSXdxi_total,WallSYdxi_total,WallSZdxi_total,&
-      &WallSXdzeta_total,WallSYdzeta_total,WallSZdzeta_total,WallNormalXdxi_total,WallNormalYdxi_total,WallNormalZdxi_total,&
-      &WallNormalXdzeta_total,WallNormalYdzeta_total,WallNormalZdzeta_total,Hetadxi_total,Hetadeta_total,Hetadzeta_total,Sxi_Surface_total
   ! subroutines
   use MPI_GLOBAL,     only: Parallel_Exchange,Parallel_Exchange_Surface
   use OutputParaView, only: output_initial_grid
@@ -275,23 +271,20 @@ else
   !write(*,*),npx,npz,WallSX(0,1)
   !write(*,*),npx,npz,WallSX(-1,2)
   !write(*,*),npx,npz,WallSX(-2,3)
-  !write(*,*),npx,npz,WallSX_total(1,21)
-  !write(*,*),npx,npz,WallSX_total(2,22)
-  !write(*,*),npx,npz,WallSX_total(3,23)
   !call DATE_AND_TIME(date, time)
   !WRITE(*,*) 'before', MyId+1, time
-  CALL Parallel_Exchange_singularity_surface(WallSX,WallSX_total)
+  call sf_fill_pole_surface(WallSX,nx_local,nz_local,overlap,1)
   !call DATE_AND_TIME(date, time)
   !WRITE(*,*) 'after', MyId+1, time  
   !pause
   
-  CALL Parallel_Exchange_singularity_surface(WallSY,WallSY_total)
-  CALL Parallel_Exchange_singularity_surface(WallSZ,WallSZ_total)
-  CALL Parallel_Exchange_singularity_surface(WallNormalX,WallNormalX_total)
-  CALL Parallel_Exchange_singularity_surface(WallNormalY,WallNormalY_total)
-  CALL Parallel_Exchange_singularity_surface(WallNormalZ,WallNormalZ_total)
-  CALL Parallel_Exchange_singularity_surface(ShockH,shockH_total)
-  CALL Parallel_Exchange_singularity_surface(Sxi_Surface,Sxi_Surface_total)
+  call sf_fill_pole_surface(WallSY,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(WallSZ,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(WallNormalX,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(WallNormalY,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(WallNormalZ,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(ShockH,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(Sxi_Surface,nx_local,nz_local,overlap,1)
   
   
   
@@ -300,15 +293,10 @@ else
   !write(*,*),'after exchange',npx,npz,WallSX(0,1)
   !write(*,*),'after exchange',npx,npz,WallSX(-1,2)
   !write(*,*),'after exchange',npx,npz,WallSX(-2,3)
-  !write(*,*),'after exchange',npx,npz,WallSX_total(1,21)
-  !write(*,*),'after exchange',npx,npz,WallSX_total(2,22)
-  !write(*,*),'after exchange',npx,npz,WallSX_total(3,23)
   !!!!
   !pause
   
-  !write(*,*)"WallSX_total"
   !write(*,*),'WallSX(:,1)',WallSX(:,1)
-  !write(*,*),'WallSX_total(:,1)',WallSX_total(:,1)
   !pause
   
   Call Parallel_Exchange_Surface(WallSX)
@@ -341,9 +329,9 @@ else
 
   !!endif 
   
-  call Parallel_Exchange_singularity(X_grid,X_grid_total)
-  call Parallel_Exchange_singularity(Y_grid,Y_grid_total)
-  call Parallel_Exchange_singularity(Z_grid,Z_grid_total)
+  call sf_fill_pole_scalar(X_grid,nx_local,Ny,nz_local,overlap,1)
+  call sf_fill_pole_scalar(Y_grid,nx_local,Ny,nz_local,overlap,1)
+  call sf_fill_pole_scalar(Z_grid,nx_local,Ny,nz_local,overlap,1)
   
   call Parallel_Exchange(X_grid)
   call Parallel_Exchange(Y_grid)
@@ -380,25 +368,19 @@ else
   !write(*,*),'WallSXdxi(1,1)',WallSXdxi(0,1)
   !write(*,*),'WallSXdxi(1,2)',WallSXdxi(-1,2)
   !write(*,*),'WallSXdxi(1,3)',WallSXdxi(-2,3)
-  !write(*,*),'WallSXdxi_total(1,21)',WallSXdxi_total(1,21)
-  !write(*,*),'WallSXdxi_total(1,22)',WallSXdxi_total(2,22)
-  !write(*,*),'WallSXdxi_total(1,23)',WallSXdxi_total(3,23)
      
   !write(*,*),'WallSXdxi(1,1)',WallSXdxi(0,1)
   !write(*,*),'WallSXdxi(1,2)',WallSXdxi(-1,2)
   !write(*,*),'WallSXdxi(1,3)',WallSXdxi(-2,3)
-  !write(*,*),'WallSXdxi_total(1,21)',WallSXdxi_total(1,21)
-  !write(*,*),'WallSXdxi_total(1,22)',WallSXdxi_total(2,22)
-  !write(*,*),'WallSXdxi_total(1,23)',WallSXdxi_total(3,23)
   !PAUSE
    
    
-   call Parallel_Exchange_singularity_surface_negative(WallSXdxi,WallSXdxi_total)
-   call Parallel_Exchange_singularity_surface_negative(WallSYdxi,WallSYdxi_total)
-   call Parallel_Exchange_singularity_surface_negative(WallSZdxi,WallSZdxi_total)
-   call Parallel_Exchange_singularity_surface(WallSXdzeta,WallSXdzeta_total)
-   call Parallel_Exchange_singularity_surface(WallSYdzeta,WallSYdzeta_total)
-   call Parallel_Exchange_singularity_surface(WallSZdzeta,WallSZdzeta_total)
+   call sf_fill_pole_surface(WallSXdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallSYdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallSZdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallSXdzeta,nx_local,nz_local,overlap,1)
+   call sf_fill_pole_surface(WallSYdzeta,nx_local,nz_local,overlap,1)
+   call sf_fill_pole_surface(WallSZdzeta,nx_local,nz_local,overlap,1)
    
    
    CALL Parallel_Exchange_Surface(WallSXdxi)
@@ -416,12 +398,12 @@ else
    CALL Cal_Deri_SurfDzeta_5th_ce(WallNormalYdzeta,WallNormalY)
    CALL Cal_Deri_SurfDzeta_5th_ce(WallNormalZdzeta,WallNormalZ)  
     
-   CALL Parallel_Exchange_singularity_surface_negative(WallNormalXdxi,WallNormalXdxi_total)
-   CALL Parallel_Exchange_singularity_surface_negative(WallNormalYdxi,WallNormalYdxi_total)
-   CALL Parallel_Exchange_singularity_surface_negative(WallNormalZdxi,WallNormalZdxi_total)
-   CALL Parallel_Exchange_singularity_surface(WallNormalXdzeta,WallNormalXdzeta_total)
-   CALL Parallel_Exchange_singularity_surface(WallNormalYdzeta,WallNormalYdzeta_total)
-   CALL Parallel_Exchange_singularity_surface(WallNormalZdzeta,WallNormalZdzeta_total)
+   call sf_fill_pole_surface(WallNormalXdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallNormalYdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallNormalZdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallNormalXdzeta,nx_local,nz_local,overlap,1)
+   call sf_fill_pole_surface(WallNormalYdzeta,nx_local,nz_local,overlap,1)
+   call sf_fill_pole_surface(WallNormalZdzeta,nx_local,nz_local,overlap,1)
    
    
    CALL Parallel_Exchange_Surface(WallNormalXdxi)
@@ -439,9 +421,9 @@ else
    CALL Cal_Deri_Deta_5th_ce(Hetadeta,Heta) 
    CALL Cal_Deri_Dzeta_5th_ce_per(HetaDzeta,Heta)
     
-   CALL Parallel_Exchange_singularity(HetaDxi,HetaDxi_total)
-   CALL Parallel_Exchange_singularity(Hetadeta,HetaDeta_total)
-   CALL Parallel_Exchange_singularity(HetaDzeta,HetaDzeta_total)
+   call sf_fill_pole_scalar(HetaDxi,nx_local,Ny,nz_local,overlap,1)
+   call sf_fill_pole_scalar(Hetadeta,nx_local,Ny,nz_local,overlap,1)
+   call sf_fill_pole_scalar(HetaDzeta,nx_local,Ny,nz_local,overlap,1)
    
    CALL Parallel_Exchange(HetaDxi)
    CALL Parallel_Exchange(Hetadeta)
@@ -562,10 +544,6 @@ function FunMyCase(beta,Ma,Gamma)
 !  use SF_CFD_Global,only: WallNormalXdxi,WallNormalYdxi,WallNormalZdxi
 !  use SF_CFD_Global,only: WallNormalXdzeta,WallNormalYdzeta,WallNormalZdzeta
 !  use SF_CFD_Global,only: ShockH,ShockV,X_grid,Y_grid,Z_grid,Lz_start,Lz_end
-!  use SF_CFD_Global,only: WallSX_total,WallSY_total,WallSZ_total,WallNormalX_total,WallNormalY_total,WallNormalZ_total,&
-!      &shockH_total,shockV_total,X_grid_total,Y_grid_total,Z_grid_total,WallSXdxi_total,WallSYdxi_total,WallSZdxi_total,&
-!      &WallSXdzeta_total,WallSYdzeta_total,WallSZdzeta_total,WallNormalXdxi_total,WallNormalYdxi_total,WallNormalZdxi_total,&
-!      &WallNormalXdzeta_total,WallNormalYdzeta_total,WallNormalZdzeta_total,Hetadxi_total,Hetadeta_total,Hetadzeta_total,Sxi_Surface_total
 !  ! subroutines
 !  use MPI_GLOBAL,     only: Parallel_Exchange,Parallel_Exchange_Surface
 !  use OutputParaView, only: output_initial_grid
@@ -839,14 +817,6 @@ function FunMyCase(beta,Ma,Gamma)
 !  ENDDO
 !  
 !  
-!  CALL Parallel_Exchange_singularity_surface(WallSX,WallSX_total)
-!  CALL Parallel_Exchange_singularity_surface(WallSY,WallSY_total)
-!  CALL Parallel_Exchange_singularity_surface(WallSZ,WallSZ_total)
-!  CALL Parallel_Exchange_singularity_surface(WallNormalX,WallNormalX_total)
-!  CALL Parallel_Exchange_singularity_surface(WallNormalY,WallNormalY_total)
-!  CALL Parallel_Exchange_singularity_surface(WallNormalZ,WallNormalZ_total)
-!  CALL Parallel_Exchange_singularity_surface(ShockH,shockH_total)
-!  CALL Parallel_Exchange_singularity_surface(Sxi_Surface,Sxi_Surface_total)
 !  
 !
 !  
@@ -873,9 +843,6 @@ function FunMyCase(beta,Ma,Gamma)
 !   ENDDO
 !  ENDDO
 !  
-!  call Parallel_Exchange_singularity(X_grid,X_grid_total)
-!  call Parallel_Exchange_singularity(Y_grid,Y_grid_total)
-!  call Parallel_Exchange_singularity(Z_grid,Z_grid_total)
 !  
 !  call Parallel_Exchange(X_grid)
 !  call Parallel_Exchange(Y_grid)
@@ -903,12 +870,6 @@ function FunMyCase(beta,Ma,Gamma)
 !   CALL Cal_Deri_SurfDzeta_5th_ce(WallSYdzeta,WallSY)
 !   CALL Cal_Deri_SurfDzeta_5th_ce(WallSZdzeta,WallSZ)
 !   
-!   call Parallel_Exchange_singularity_surface_negative(WallSXdxi,WallSXdxi_total)
-!   call Parallel_Exchange_singularity_surface_negative(WallSYdxi,WallSYdxi_total)
-!   call Parallel_Exchange_singularity_surface_negative(WallSZdxi,WallSZdxi_total)
-!   call Parallel_Exchange_singularity_surface(WallSXdzeta,WallSXdzeta_total)
-!   call Parallel_Exchange_singularity_surface(WallSYdzeta,WallSYdzeta_total)
-!   call Parallel_Exchange_singularity_surface(WallSZdzeta,WallSZdzeta_total)
 !   
 !   
 !   CALL Parallel_Exchange_Surface(WallSXdxi)
@@ -926,12 +887,6 @@ function FunMyCase(beta,Ma,Gamma)
 !   CALL Cal_Deri_SurfDzeta_5th_ce(WallNormalYdzeta,WallNormalY)
 !   CALL Cal_Deri_SurfDzeta_5th_ce(WallNormalZdzeta,WallNormalZ)  
 !    
-!   CALL Parallel_Exchange_singularity_surface_negative(WallNormalXdxi,WallNormalXdxi_total)
-!   CALL Parallel_Exchange_singularity_surface_negative(WallNormalYdxi,WallNormalYdxi_total)
-!   CALL Parallel_Exchange_singularity_surface_negative(WallNormalZdxi,WallNormalZdxi_total)
-!   CALL Parallel_Exchange_singularity_surface(WallNormalXdzeta,WallNormalXdzeta_total)
-!   CALL Parallel_Exchange_singularity_surface(WallNormalYdzeta,WallNormalYdzeta_total)
-!   CALL Parallel_Exchange_singularity_surface(WallNormalZdzeta,WallNormalZdzeta_total)
 !   
 !   
 !   CALL Parallel_Exchange_Surface(WallNormalXdxi)
@@ -949,9 +904,6 @@ function FunMyCase(beta,Ma,Gamma)
 !   CALL Cal_Deri_Deta_5th_ce(Hetadeta,Heta) 
 !   CALL Cal_Deri_Dzeta_5th_ce_per(HetaDzeta,Heta)
 !    
-!   CALL Parallel_Exchange_singularity(HetaDxi,HetaDxi_total)
-!   CALL Parallel_Exchange_singularity(Hetadeta,HetaDeta_total)
-!   CALL Parallel_Exchange_singularity(HetaDzeta,HetaDzeta_total)
 !   
 !   CALL Parallel_Exchange(HetaDxi)
 !   CALL Parallel_Exchange(Hetadeta)
@@ -974,10 +926,6 @@ subroutine Hifire5b_Initial_Grid
   use SF_CFD_Global,only: WallNormalXdxi,WallNormalYdxi,WallNormalZdxi
   use SF_CFD_Global,only: WallNormalXdzeta,WallNormalYdzeta,WallNormalZdzeta
   use SF_CFD_Global,only: ShockH,ShockV,X_grid,Y_grid,Z_grid,Lz_start,Lz_end
-  use SF_CFD_Global,only: WallSX_total,WallSY_total,WallSZ_total,WallNormalX_total,WallNormalY_total,WallNormalZ_total,&
-      &shockH_total,shockV_total,X_grid_total,Y_grid_total,Z_grid_total,WallSXdxi_total,WallSYdxi_total,WallSZdxi_total,&
-      &WallSXdzeta_total,WallSYdzeta_total,WallSZdzeta_total,WallNormalXdxi_total,WallNormalYdxi_total,WallNormalZdxi_total,&
-      &WallNormalXdzeta_total,WallNormalYdzeta_total,WallNormalZdzeta_total,Hetadxi_total,Hetadeta_total,Hetadzeta_total,Sxi_Surface_total
   ! subroutines
   use MPI_GLOBAL,     only: Parallel_Exchange,Parallel_Exchange_Surface
   use OutputParaView, only: output_initial_grid
@@ -1246,7 +1194,7 @@ subroutine Hifire5b_Initial_Grid
   ENDDO
  
   ! --- 后续通信和网格生成（保持不变） --- 
-  CALL Parallel_Exchange_singularity_surface(WallSX,WallSX_total)
+  call sf_fill_pole_surface(WallSX,nx_local,nz_local,overlap,1)
   ! ... [其他通信调用] ...
   ShockV = 0.0_rk
   
@@ -1262,14 +1210,14 @@ subroutine Hifire5b_Initial_Grid
   ENDDO 
   
   
-  CALL Parallel_Exchange_singularity_surface(WallSX,WallSX_total)
-  CALL Parallel_Exchange_singularity_surface(WallSY,WallSY_total)
-  CALL Parallel_Exchange_singularity_surface(WallSZ,WallSZ_total)
-  CALL Parallel_Exchange_singularity_surface(WallNormalX,WallNormalX_total)
-  CALL Parallel_Exchange_singularity_surface(WallNormalY,WallNormalY_total)
-  CALL Parallel_Exchange_singularity_surface(WallNormalZ,WallNormalZ_total)
-  CALL Parallel_Exchange_singularity_surface(ShockH,shockH_total)
-  CALL Parallel_Exchange_singularity_surface(Sxi_Surface,Sxi_Surface_total)
+  call sf_fill_pole_surface(WallSX,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(WallSY,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(WallSZ,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(WallNormalX,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(WallNormalY,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(WallNormalZ,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(ShockH,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(Sxi_Surface,nx_local,nz_local,overlap,1)
   
 
   
@@ -1296,9 +1244,9 @@ subroutine Hifire5b_Initial_Grid
    ENDDO
   ENDDO
   
-  call Parallel_Exchange_singularity(X_grid,X_grid_total)
-  call Parallel_Exchange_singularity(Y_grid,Y_grid_total)
-  call Parallel_Exchange_singularity(Z_grid,Z_grid_total)
+  call sf_fill_pole_scalar(X_grid,nx_local,Ny,nz_local,overlap,1)
+  call sf_fill_pole_scalar(Y_grid,nx_local,Ny,nz_local,overlap,1)
+  call sf_fill_pole_scalar(Z_grid,nx_local,Ny,nz_local,overlap,1)
   
   call Parallel_Exchange(X_grid)
   call Parallel_Exchange(Y_grid)
@@ -1326,12 +1274,12 @@ subroutine Hifire5b_Initial_Grid
    CALL Cal_Deri_SurfDzeta_5th_ce(WallSYdzeta,WallSY)
    CALL Cal_Deri_SurfDzeta_5th_ce(WallSZdzeta,WallSZ)
    
-   call Parallel_Exchange_singularity_surface_negative(WallSXdxi,WallSXdxi_total)
-   call Parallel_Exchange_singularity_surface_negative(WallSYdxi,WallSYdxi_total)
-   call Parallel_Exchange_singularity_surface_negative(WallSZdxi,WallSZdxi_total)
-   call Parallel_Exchange_singularity_surface(WallSXdzeta,WallSXdzeta_total)
-   call Parallel_Exchange_singularity_surface(WallSYdzeta,WallSYdzeta_total)
-   call Parallel_Exchange_singularity_surface(WallSZdzeta,WallSZdzeta_total)
+   call sf_fill_pole_surface(WallSXdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallSYdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallSZdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallSXdzeta,nx_local,nz_local,overlap,1)
+   call sf_fill_pole_surface(WallSYdzeta,nx_local,nz_local,overlap,1)
+   call sf_fill_pole_surface(WallSZdzeta,nx_local,nz_local,overlap,1)
    
    
    CALL Parallel_Exchange_Surface(WallSXdxi)
@@ -1349,12 +1297,12 @@ subroutine Hifire5b_Initial_Grid
    CALL Cal_Deri_SurfDzeta_5th_ce(WallNormalYdzeta,WallNormalY)
    CALL Cal_Deri_SurfDzeta_5th_ce(WallNormalZdzeta,WallNormalZ)  
     
-   CALL Parallel_Exchange_singularity_surface_negative(WallNormalXdxi,WallNormalXdxi_total)
-   CALL Parallel_Exchange_singularity_surface_negative(WallNormalYdxi,WallNormalYdxi_total)
-   CALL Parallel_Exchange_singularity_surface_negative(WallNormalZdxi,WallNormalZdxi_total)
-   CALL Parallel_Exchange_singularity_surface(WallNormalXdzeta,WallNormalXdzeta_total)
-   CALL Parallel_Exchange_singularity_surface(WallNormalYdzeta,WallNormalYdzeta_total)
-   CALL Parallel_Exchange_singularity_surface(WallNormalZdzeta,WallNormalZdzeta_total)
+   call sf_fill_pole_surface(WallNormalXdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallNormalYdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallNormalZdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallNormalXdzeta,nx_local,nz_local,overlap,1)
+   call sf_fill_pole_surface(WallNormalYdzeta,nx_local,nz_local,overlap,1)
+   call sf_fill_pole_surface(WallNormalZdzeta,nx_local,nz_local,overlap,1)
    
    
    CALL Parallel_Exchange_Surface(WallNormalXdxi)
@@ -1372,9 +1320,9 @@ subroutine Hifire5b_Initial_Grid
    CALL Cal_Deri_Deta_5th_ce(Hetadeta,Heta) 
    CALL Cal_Deri_Dzeta_5th_ce_per(HetaDzeta,Heta)
     
-   CALL Parallel_Exchange_singularity(HetaDxi,HetaDxi_total)
-   CALL Parallel_Exchange_singularity(Hetadeta,HetaDeta_total)
-   CALL Parallel_Exchange_singularity(HetaDzeta,HetaDzeta_total)
+   call sf_fill_pole_scalar(HetaDxi,nx_local,Ny,nz_local,overlap,1)
+   call sf_fill_pole_scalar(Hetadeta,nx_local,Ny,nz_local,overlap,1)
+   call sf_fill_pole_scalar(HetaDzeta,nx_local,Ny,nz_local,overlap,1)
    
    CALL Parallel_Exchange(HetaDxi)
    CALL Parallel_Exchange(Hetadeta)
@@ -1396,10 +1344,6 @@ subroutine Elliptical_Initial_Grid
   use SF_CFD_Global,only: WallNormalXdxi,WallNormalYdxi,WallNormalZdxi
   use SF_CFD_Global,only: WallNormalXdzeta,WallNormalYdzeta,WallNormalZdzeta
   use SF_CFD_Global,only: ShockH,ShockV,X_grid,Y_grid,Z_grid,Lz_start,Lz_end
-  use SF_CFD_Global,only: WallSX_total,WallSY_total,WallSZ_total,WallNormalX_total,WallNormalY_total,WallNormalZ_total,&
-      &shockH_total,shockV_total,X_grid_total,Y_grid_total,Z_grid_total,WallSXdxi_total,WallSYdxi_total,WallSZdxi_total,&
-      &WallSXdzeta_total,WallSYdzeta_total,WallSZdzeta_total,WallNormalXdxi_total,WallNormalYdxi_total,WallNormalZdxi_total,&
-      &WallNormalXdzeta_total,WallNormalYdzeta_total,WallNormalZdzeta_total,Hetadxi_total,Hetadeta_total,Hetadzeta_total,Sxi_Surface_total
   ! subroutines
   use MPI_GLOBAL,     only: Parallel_Exchange,Parallel_Exchange_Surface
   use OutputParaView, only: output_initial_grid
@@ -1662,14 +1606,14 @@ else
 
   ENDDO
   
-  CALL Parallel_Exchange_singularity_surface(WallSX,WallSX_total)
-  CALL Parallel_Exchange_singularity_surface(WallSY,WallSY_total)
-  CALL Parallel_Exchange_singularity_surface(WallSZ,WallSZ_total)
-  CALL Parallel_Exchange_singularity_surface(WallNormalX,WallNormalX_total)
-  CALL Parallel_Exchange_singularity_surface(WallNormalY,WallNormalY_total)
-  CALL Parallel_Exchange_singularity_surface(WallNormalZ,WallNormalZ_total)
-  CALL Parallel_Exchange_singularity_surface(ShockH,shockH_total)
-  CALL Parallel_Exchange_singularity_surface(Sxi_Surface,Sxi_Surface_total)
+  call sf_fill_pole_surface(WallSX,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(WallSY,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(WallSZ,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(WallNormalX,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(WallNormalY,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(WallNormalZ,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(ShockH,nx_local,nz_local,overlap,1)
+  call sf_fill_pole_surface(Sxi_Surface,nx_local,nz_local,overlap,1)
   
 
   
@@ -1696,9 +1640,9 @@ else
    ENDDO
   ENDDO
   
-  call Parallel_Exchange_singularity(X_grid,X_grid_total)
-  call Parallel_Exchange_singularity(Y_grid,Y_grid_total)
-  call Parallel_Exchange_singularity(Z_grid,Z_grid_total)
+  call sf_fill_pole_scalar(X_grid,nx_local,Ny,nz_local,overlap,1)
+  call sf_fill_pole_scalar(Y_grid,nx_local,Ny,nz_local,overlap,1)
+  call sf_fill_pole_scalar(Z_grid,nx_local,Ny,nz_local,overlap,1)
   
   call Parallel_Exchange(X_grid)
   call Parallel_Exchange(Y_grid)
@@ -1726,12 +1670,12 @@ else
    CALL Cal_Deri_SurfDzeta_5th_ce(WallSYdzeta,WallSY)
    CALL Cal_Deri_SurfDzeta_5th_ce(WallSZdzeta,WallSZ)
    
-   call Parallel_Exchange_singularity_surface_negative(WallSXdxi,WallSXdxi_total)
-   call Parallel_Exchange_singularity_surface_negative(WallSYdxi,WallSYdxi_total)
-   call Parallel_Exchange_singularity_surface_negative(WallSZdxi,WallSZdxi_total)
-   call Parallel_Exchange_singularity_surface(WallSXdzeta,WallSXdzeta_total)
-   call Parallel_Exchange_singularity_surface(WallSYdzeta,WallSYdzeta_total)
-   call Parallel_Exchange_singularity_surface(WallSZdzeta,WallSZdzeta_total)
+   call sf_fill_pole_surface(WallSXdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallSYdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallSZdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallSXdzeta,nx_local,nz_local,overlap,1)
+   call sf_fill_pole_surface(WallSYdzeta,nx_local,nz_local,overlap,1)
+   call sf_fill_pole_surface(WallSZdzeta,nx_local,nz_local,overlap,1)
    
    
    CALL Parallel_Exchange_Surface(WallSXdxi)
@@ -1749,12 +1693,12 @@ else
    CALL Cal_Deri_SurfDzeta_5th_ce(WallNormalYdzeta,WallNormalY)
    CALL Cal_Deri_SurfDzeta_5th_ce(WallNormalZdzeta,WallNormalZ)  
     
-   CALL Parallel_Exchange_singularity_surface_negative(WallNormalXdxi,WallNormalXdxi_total)
-   CALL Parallel_Exchange_singularity_surface_negative(WallNormalYdxi,WallNormalYdxi_total)
-   CALL Parallel_Exchange_singularity_surface_negative(WallNormalZdxi,WallNormalZdxi_total)
-   CALL Parallel_Exchange_singularity_surface(WallNormalXdzeta,WallNormalXdzeta_total)
-   CALL Parallel_Exchange_singularity_surface(WallNormalYdzeta,WallNormalYdzeta_total)
-   CALL Parallel_Exchange_singularity_surface(WallNormalZdzeta,WallNormalZdzeta_total)
+   call sf_fill_pole_surface(WallNormalXdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallNormalYdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallNormalZdxi,nx_local,nz_local,overlap,-1)
+   call sf_fill_pole_surface(WallNormalXdzeta,nx_local,nz_local,overlap,1)
+   call sf_fill_pole_surface(WallNormalYdzeta,nx_local,nz_local,overlap,1)
+   call sf_fill_pole_surface(WallNormalZdzeta,nx_local,nz_local,overlap,1)
    
    
    CALL Parallel_Exchange_Surface(WallNormalXdxi)
@@ -1772,9 +1716,9 @@ else
    CALL Cal_Deri_Deta_5th_ce(Hetadeta,Heta) 
    CALL Cal_Deri_Dzeta_5th_ce_per(HetaDzeta,Heta)
     
-   CALL Parallel_Exchange_singularity(HetaDxi,HetaDxi_total)
-   CALL Parallel_Exchange_singularity(Hetadeta,HetaDeta_total)
-   CALL Parallel_Exchange_singularity(HetaDzeta,HetaDzeta_total)
+   call sf_fill_pole_scalar(HetaDxi,nx_local,Ny,nz_local,overlap,1)
+   call sf_fill_pole_scalar(Hetadeta,nx_local,Ny,nz_local,overlap,1)
+   call sf_fill_pole_scalar(HetaDzeta,nx_local,Ny,nz_local,overlap,1)
    
    CALL Parallel_Exchange(HetaDxi)
    CALL Parallel_Exchange(Hetadeta)

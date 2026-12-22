@@ -74,10 +74,12 @@ $(BUILD)/Module_LNS.o: $(BUILD)/Module_CFD.o $(BUILD)/Module_Constant.o $(BUILD)
 $(BUILD)/Module_Monitor.o: $(BUILD)/Module_CFD.o $(BUILD)/Module_Constant.o $(BUILD)/Module_Parallel.o
 $(BUILD)/Module_OutputParaView.o: $(BUILD)/Module_CFD.o $(BUILD)/Module_Constant.o $(BUILD)/Module_Parallel.o
 $(BUILD)/Module_Parallel.o: $(BUILD)/Module_CFD.o $(BUILD)/Module_Constant.o
-$(BUILD)/Module_RK4.o: $(BUILD)/Module_CFD.o $(BUILD)/Module_Constant.o $(BUILD)/Module_OutputParaView.o $(BUILD)/Module_SFitting.o
+$(BUILD)/Module_RK4.o: $(BUILD)/Module_CFD.o $(BUILD)/Module_Constant.o $(BUILD)/Module_Parallel.o
 $(BUILD)/Module_SFitting.o: $(BUILD)/Module_CFD.o $(BUILD)/Module_Constant.o $(BUILD)/Module_Parallel.o
 $(BUILD)/OutputResults.o: $(BUILD)/Module_CFD.o $(BUILD)/Module_Constant.o $(BUILD)/Module_OutputParaView.o $(BUILD)/Module_Parallel.o
 $(BUILD)/Read_Para.o: $(BUILD)/Module_CFD.o $(BUILD)/Module_Constant.o $(BUILD)/Module_Krylov.o $(BUILD)/Module_Parallel.o
 $(BUILD)/Singular_Initial_Fields.o: $(BUILD)/Module_CFD.o $(BUILD)/Module_Constant.o $(BUILD)/Module_OutputParaView.o $(BUILD)/Module_Parallel.o $(BUILD)/Module_SFitting.o
 $(BUILD)/Singular_Initial_Grid.o: $(BUILD)/Module_CFD.o $(BUILD)/Module_Constant.o $(BUILD)/Module_FD_5th.o $(BUILD)/Module_OutputParaView.o $(BUILD)/Module_Parallel.o
 $(BUILD)/util.o: $(BUILD)/Module_CFD.o $(BUILD)/Module_Constant.o
+
+$(BUILD)/Complete_Flux_un.o $(BUILD)/Complete_Flux_un_d.o: $(BUILD)/Module_Parallel.o $(BUILD)/Module_CFD.o

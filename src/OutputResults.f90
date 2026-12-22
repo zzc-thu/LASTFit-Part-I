@@ -1,10 +1,11 @@
 module Transient_Checkpoint
   use iso_c_binding, only: c_int,c_char,c_null_char
-  use SF_Constant, only: ik,rk,LNS_Analysis
+  use SF_Constant, only: ik,rk,LNS_Analysis,Unsteady_NS_Analysis
+  use, intrinsic::ieee_arithmetic,only:ieee_is_finite
   use SF_CFD_Global, only: AnalysisType,Nx,Ny,Nz,ModelType,Select_Scheme,Pert_Type,OutputFileNo, &
                            TotalTimeSteps,LNS_Steps_Max,IF_FixedDeltaTime,FixedDeltaTime,LNS_dt, &
-                           k_infty,epsilon,C_inf,Gamma,Mach_Ref
-  use MPI_Global, only: MyId,npx0,npz0,MPI_COMM_WORLD,MPI_INTEGER,MPI_Abort,MPI_Barrier,ierr
+                           k_infty,epsilon,C_inf,Gamma,Mach_Ref,Time_new
+  use MPI_Global, only: MyId,npx0,npz0,MPI_COMM_WORLD,MPI_INTEGER,MPI_DOUBLE_PRECISION,MPI_Abort,MPI_Barrier,ierr
   implicit none
   private
   public :: restore_transient_checkpoint,write_transient_checkpoint,clear_unsteady_checkpoint
@@ -12,7 +13,7 @@ module Transient_Checkpoint
   character(*), parameter :: legacy_unsf='RESU/unsteady_restart.dat'
   character(*), parameter :: legacy_lns='LNSResults/integration_contract_v2.dat'
   character(*), parameter :: legacy_lns_step='LNSResults/IterationNumber.dat'
-  integer(ik), parameter :: checkpoint_version=1_ik, phase_checkpoint_version=2_ik
+  integer(ik), parameter :: checkpoint_version=1_ik, phase_checkpoint_version=2_ik, timed_version=3_ik
   interface
     integer(c_int) function rename_checkpoint(source,target) bind(C,name='rename')
       import c_int,c_char
@@ -47,13 +48,15 @@ contains
     integer(ik) :: expected_version,saved_stride
     real(rk) :: parameters(6),expected_parameters(6)
     character(40) :: path
-    logical :: found
+    logical :: found,variable_step
 
+    variable_step=AnalysisType==Unsteady_NS_Analysis.and.IF_FixedDeltaTime/=1.and..not.present(phase_stride)
     path=restart_path()
     restart=0_ik
     if(MyId==0)then
       call restart_signature(expected_settings,expected_parameters,phase_stride)
       expected_version=checkpoint_version
+      if(variable_step)expected_version=timed_version
       if(present(phase_stride))expected_version=phase_checkpoint_version
       found=.false.
       inquire(file=path,exist=found,iostat=io_status)
@@ -64,7 +67,14 @@ contains
             read(unit,*,iostat=io_status)version,method,restart(2:3),settings,parameters
             if(io_status==0)then
               if(version/=expected_version .or. method/=AnalysisType .or. any(settings/=expected_settings) .or. &
-                 any(parameters/=expected_parameters) .or. restart(2)<=0)io_status=1
+                 any(.not.(abs(parameters-expected_parameters)<=32*spacing(abs(expected_parameters)))) .or. &
+                 restart(2)<=0)io_status=1
+            endif
+            if(io_status==0.and.variable_step)then
+              read(unit,*,iostat=io_status)Time_new
+              if(io_status==0)then
+                if(.not.ieee_is_finite(Time_new).or.Time_new<=0.d0)io_status=1
+              endif
             endif
             if(io_status==0.and.present(phase_stride))then
               read(unit,*,iostat=io_status)saved_stride
@@ -78,6 +88,7 @@ contains
           io_status=1
         else
           call read_legacy_checkpoint(restart(2),restart(3),expected_settings,expected_parameters,io_status)
+          if(variable_step.and.restart(2)>0)io_status=1
         endif
       endif
       min_step=0_ik
@@ -91,6 +102,7 @@ contains
     endif
     call MPI_Bcast(restart,3,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
     if(restart(1)/=0)call MPI_Abort(MPI_COMM_WORLD,98,ierr)
+    if(variable_step)call MPI_Bcast(Time_new,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,ierr)
     next_step=restart(2)+1_ik
     OutputFileNo=restart(3)
     if(MyId==0)then
@@ -162,6 +174,7 @@ contains
     if(MyId==0)then
       call restart_signature(settings,parameters,phase_stride)
       version=checkpoint_version
+      if(AnalysisType==Unsteady_NS_Analysis.and.IF_FixedDeltaTime/=1)version=timed_version
       write_path=path
       if(present(phase_stride))then
         version=phase_checkpoint_version
@@ -169,7 +182,8 @@ contains
       endif
       open(newunit=unit,file=write_path,status='replace',action='write',iostat=io_status)
       if(io_status==0)then
-        write(unit,*,iostat=io_status)version,AnalysisType,step,OutputFileNo,settings,parameters
+        write(unit,'(13(i0,1x),6(es26.17e3,1x))',iostat=io_status)version,AnalysisType,step,OutputFileNo,settings,parameters
+        if(io_status==0.and.version==timed_version)write(unit,'(es26.17e3)',iostat=io_status)Time_new
         if(io_status==0.and.present(phase_stride))write(unit,*,iostat=io_status)phase_stride
         close(unit,iostat=close_status)
         if(io_status==0)io_status=close_status
@@ -321,60 +335,46 @@ subroutine OutputResultsAtSample(Iter,sample)
   
     
     
-SUBROUTINE Parallel_OutputFunction(FileNumber,Uin,Nx,Ny,nx_local,ny_local)
-  use SF_Constant
-  use MPI_Global
+subroutine Parallel_OutputPlane(unit,field)
+  use SF_Constant, only: ik,rk,overlap
+  use SF_CFD_Global, only: Nx,Ny,Nz,nx_local,nz_local
+  use MPI_Global, only: MyId,npx0,npz,K_offset,K_nn,I_offset,I_nn,ierr, &
+                        MPI_DOUBLE_PRECISION,MPI_COMM_WORLD,MPI_STATUS_IGNORE
   implicit none
-  ! This function transfer all the variables
-  ! into main process and output the whole file
-  ! for calculations.
-  INTEGER(kind = ik)::ki,ia,I,FileNumber
-  INTEGER(kind = ik)::np_recv,i1,j1
-  INTEGER(kind = ik)::Nx,Ny,nx_local,ny_local
-  integer::Status(MPI_STATUS_SIZE)
-  REAL(kind = rk)::Uin(1-overLAP:nx_local+overLAP,1:ny_local)
-  REAL(kind = rk)::U(nx_local,ny_local)
-  REAL(kind = rk)::buff1(nx_local*ny_local),buff2(nx_local,ny_local),F(Nx,Ny)
-  !write(*,*)Ny,ny_local
-  U = Uin(1:nx_local,1:ny_local)
-  !write(*,*)myid,nx_local,Ny,ny_local,npx
-  if(myid.EQ.0) then
-    do ki=0,numprocess - 1	    
-      np_recv=ki
-     if(np_recv.eq.0) then
-       do i1=1,nx_local
-        do j1=1,ny_local
-         F(i1,j1)=U(i1,j1)
-        enddo
-       enddo
-     else
-       
-       call MPI_Recv(buff1,i_nn(ki)*Ny,MPI_DOUBLE_PRECISION, np_recv,9001,MPI_COMM_WORLD,Status,ierr)
-       do j1=1,Ny
-        do i1=1,i_nn(ki)
-	       i=i_offset(ki)+i1-1
-	       ia=(j1-1)*i_nn(ki)+i1
-	       F(i,j1)=buff1(ia)
-        enddo
-       enddo
-     endif
-    enddo
-    WRITE(FileNumber)F
-  else    
-   	do i1=1,nx_local
-	   do j1=1,Ny
-	    buff2(i1,j1)=U(i1,j1)
-	   enddo
-    enddo
-    
-    ! Attension this buff2 is used along the colum index first
-    if(8_8*int(nx_local,8)*int(ny_local,8)+int(MPI_BSEND_OVERHEAD,8)>8_8*IBUFFER_SIZE)then
-      write(*,*)'Buffered 2-D output exceeds configured MPI buffer capacity.'
-      call MPI_Abort(MPI_COMM_WORLD,98,ierr)
-    endif
-    call MPI_Bsend(buff2(1,1),nx_local*ny_local,MPI_DOUBLE_PRECISION,0,9001,MPI_COMM_WORLD,ierr)
-  endif
-  
-  call MPI_BARRIER(MPI_COMM_WORLD,ierr)
+  integer(ik),intent(in) :: unit
+  real(rk),intent(in) :: field(1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap)
+  integer(ik) :: plane,owner,k,ix,source,first,last,n
+  real(rk),allocatable :: assembled(:,:),chunk(:)
+  integer,parameter :: plane_tag=9505
 
-END SUBROUTINE Parallel_OutputFunction        
+  ! The legacy stream contains global plane 4, periodic in z. Only one
+  ! z row owns its physical data. Preserve Fortran (x,y) order on disk.
+  plane=1+mod(3,Nz)
+  owner=0
+  do while(plane>=K_offset(owner)+K_nn(owner))
+    owner=owner+1
+  enddo
+  k=plane-K_offset(owner)+1
+  if(MyId/=0)then
+    if(npz==owner)then
+      call MPI_Send(field(1:nx_local,:,k),nx_local*Ny,MPI_DOUBLE_PRECISION,0,plane_tag,MPI_COMM_WORLD,ierr)
+    endif
+    return
+  endif
+
+  allocate(assembled(Nx,Ny))
+  if(npx0>1 .or. owner/=0)allocate(chunk(maxval(I_nn(:npx0-1))*Ny))
+  do ix=0,npx0-1
+    source=owner*npx0+ix
+    first=I_offset(ix)
+    last=first+I_nn(ix)-1
+    if(source==0)then
+      assembled(first:last,:)=field(1:nx_local,:,k)
+    else
+      n=I_nn(ix)*Ny
+      call MPI_Recv(chunk,n,MPI_DOUBLE_PRECISION,source,plane_tag,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
+      assembled(first:last,:)=reshape(chunk(1:n),[I_nn(ix),Ny])
+    endif
+  enddo
+  write(unit) assembled
+end subroutine Parallel_OutputPlane

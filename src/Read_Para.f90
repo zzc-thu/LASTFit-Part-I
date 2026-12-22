@@ -1,4 +1,5 @@
 subroutine Read_Para(Phase_Locked,Phase_Reference_Length)
+  use SF_CFD_Global,only:Steady_Run_Mode,Cylinder_Plane
   use SF_Constant,  only: ik,rk,NumVar,Csutherland, pi
   use SF_CFD_Global,only: ModelType,Nx,Ny,Nz,AoA_Deg,AoS_Deg,Re_Ref,Te_Ref,Pr_Ref,TWall,Gamma,Mach_Ref,&
                           xim,sigma_y,yim,Lz_start,Lz_end,R_head,LModel,Nx_head,theta_p_deg,theta_p_rad,&
@@ -31,7 +32,8 @@ subroutine Read_Para(Phase_Locked,Phase_Reference_Length)
                              StepChangeCFL,Output_Residual_Mode,Select_Scheme,AnalysisType,&
                              k_infty,epsilon,LNS_dt,LNS_STEPS_MAX,IF_Continue_LNS,Pert_Type,Geometry_Type,&
                              IF_FixedDeltaTime,FixedDeltaTime,GMRES_Dimension,GMRES_Restarts,Phase_Locked, &
-                             Phase_Reference_Length,Phase_Sample_Periods,Phase_Stable_Matches
+                             Phase_Reference_Length,Phase_Sample_Periods,Phase_Stable_Matches, &
+                             Steady_Run_Mode,Cylinder_Plane
   
 
   ! Read Parameters Using Namelist, only the main process MyId = 0 read the information
@@ -98,6 +100,8 @@ subroutine Read_Para(Phase_Locked,Phase_Reference_Length)
     Int_parameters(26)          = merge(1_ik,0_ik,Phase_Locked)
     Int_parameters(27)          = Phase_Sample_Periods
     Int_parameters(28)          = Phase_Stable_Matches
+    Int_parameters(29)          = Steady_Run_Mode
+    Int_parameters(30)          = merge(1_ik,0_ik,Cylinder_Plane)
     
   CALL MPI_Bcast( Int_parameters,50_ik,MPI_INTEGER,0,MPI_COMM_WORLD,IERR)
     
@@ -129,6 +133,8 @@ subroutine Read_Para(Phase_Locked,Phase_Reference_Length)
     Phase_Locked            = Int_parameters(26)/=0_ik
     Phase_Sample_Periods    = Int_parameters(27)
     Phase_Stable_Matches    = Int_parameters(28)
+    Steady_Run_Mode         = Int_parameters(29)
+    Cylinder_Plane          = Int_parameters(30)==1
  
   Real_parameters(1) =AoA_Deg                      
   Real_parameters(2) =AoS_Deg                      

@@ -5,7 +5,38 @@ Module FD1st_order
 
   implicit none
   
+  ! Each derivative assigns every physical point once, including the
+  ! one-sided boundary closures. Only the unused halos start at zero.
+  interface zero_derivative_halo
+    module procedure zero_surface_halo,zero_scalar_halo,zero_vector_halo
+  end interface
+  private :: zero_surface_halo,zero_scalar_halo,zero_vector_halo
+
   contains
+
+  subroutine zero_surface_halo(f)
+    real(rk),intent(out)::f(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
+    f(:,:0)=0.0_rk
+    f(:,nz_local+1:)=0.0_rk
+    f(:0,1:nz_local)=0.0_rk
+    f(nx_local+1:,1:nz_local)=0.0_rk
+  end subroutine
+
+  subroutine zero_scalar_halo(f)
+    real(rk),intent(out)::f(1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap)
+    f(:,:,:0)=0.0_rk
+    f(:,:,nz_local+1:)=0.0_rk
+    f(:0,:,1:nz_local)=0.0_rk
+    f(nx_local+1:,:,1:nz_local)=0.0_rk
+  end subroutine
+
+  subroutine zero_vector_halo(f)
+    real(rk),intent(out)::f(NumVar,1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap)
+    f(:,:,:,:0)=0.0_rk
+    f(:,:,:,nz_local+1:)=0.0_rk
+    f(:,:0,:,1:nz_local)=0.0_rk
+    f(:,nx_local+1:,:,1:nz_local)=0.0_rk
+  end subroutine
 
   ! This subroutine calculate the 1st order derivative xi of the variables  
   subroutine Cal_Deri_Dxi_1st_up_numvar(df,f)
@@ -14,11 +45,11 @@ Module FD1st_order
     real( kind = rk ), intent(out)::df(1:NumVar,1-overLAP:nx_local+overLAP,1:Ny,1-overLAP:nz_local+overLAP)
 
     integer( kind = ik ):: ic,jc,kc,iVar
-    df = 0.d0;
+    call zero_derivative_halo(df)
     ! Here, we direct calculate the 1st order derivative of the variables
     DO kc = 1, nz_local
       DO jc = 1, Ny
-        DO ic = 1, nx_local
+        DO ic = merge(2,1,ModelType==1 .and. npx==0), nx_local-merge(1,0,npx==npx0-1)
           DO iVar = 1, NumVar
             df(iVar,ic,jc,kc) = f(iVar,ic,jc,kc) - f(iVar,ic-1,jc,kc)
           ENDDO
@@ -61,11 +92,11 @@ Module FD1st_order
 
     integer( kind = ik ):: ic,jc,kc,iVar
     
-    df = 0.d0;
+    call zero_derivative_halo(df)
     ! Here, we direct calculate the 1st order derivative of the variables
     DO kc = 1, nz_local
       DO jc = 1, Ny
-        DO ic = 1, nx_local
+        DO ic = merge(2,1,ModelType==1 .and. npx==0), nx_local-merge(1,0,npx==npx0-1)
           DO iVar = 1, NumVar
             df(iVar,ic,jc,kc) = 0.5_rk*(f(iVar,ic+1,jc,kc) - f(iVar,ic-1,jc,kc))
           ENDDO
@@ -106,11 +137,11 @@ Module FD1st_order
     real( kind = rk ), intent(out)::df(1:NumVar,1-overLAP:nx_local+overLAP,1:Ny,1-overLAP:nz_local+overLAP)
 
     integer( kind = ik ):: ic,jc,kc,iVar
-    df = 0.d0;
+    call zero_derivative_halo(df)
     ! Here, we direct calculate the 1st order derivative of the variables
     DO kc = 1, nz_local
       DO jc = 1, Ny
-        DO ic = 1, nx_local
+        DO ic = merge(2,1,ModelType==1 .and. npx==0), nx_local-merge(1,0,npx==npx0-1)
           DO iVar = 1, NumVar
             df(iVar,ic,jc,kc) = f(iVar,ic+1,jc,kc) - f(iVar,ic,jc,kc)
           ENDDO
@@ -153,11 +184,11 @@ Module FD1st_order
 
     integer( kind = ik ):: ic,jc,kc
 
-    df = 0.0_rk
+    call zero_derivative_halo(df)
     ! Here, we direct calculate the 1st order derivative of the variables
     DO kc = 1, nz_local
       DO jc = 1, Ny
-        DO ic = 1, nx_local
+        DO ic = merge(2,1,ModelType==1 .and. npx==0), nx_local-merge(1,0,npx==npx0-1)
             df(ic,jc,kc) = 0.5_rk*(f(ic+1,jc,kc) - f(ic-1,jc,kc))
         ENDDO
       ENDDO
@@ -195,10 +226,10 @@ Module FD1st_order
 
     integer( kind = ik ):: ic,jc,kc,iVar
 
-    df = 0.0_rk
+    call zero_derivative_halo(df)
     ! Here, we direct calculate the 1st order derivative of the variables
     DO kc = 1, nz_local
-      DO jc = 2, Ny
+      DO jc = 2, Ny-1
         DO ic = 1, nx_local
           DO iVar = 1, NumVar
             df(iVar,ic,jc,kc) = f(iVar,ic,jc,kc) - f(iVar,ic,jc-1,kc)
@@ -234,7 +265,7 @@ Module FD1st_order
     real( kind = rk ), intent(out)::df(1:NumVar,1-overLAP:nx_local+overLAP,1:Ny,1-overLAP:nz_local+overLAP)
 
     integer( kind = ik ):: ic,jc,kc,iVar
-    df = 0.d0;
+    call zero_derivative_halo(df)
     ! Here, we direct calculate the 1st order derivative of the variables
     DO kc = 1, nz_local
       DO jc = 2, Ny-1
@@ -273,10 +304,10 @@ Module FD1st_order
     real( kind = rk ), intent(out)::df(1:NumVar,1-overLAP:nx_local+overLAP,1:Ny,1-overLAP:nz_local+overLAP)
 
     integer( kind = ik ):: ic,jc,kc,iVar
-      df = 0.d0;
+      call zero_derivative_halo(df)
     ! Here, we direct calculate the 1st order derivative of the variables
     DO kc = 1, nz_local
-      DO jc = 1, Ny-1
+      DO jc = 2, Ny-1
         DO ic = 1, nx_local
           DO iVar = 1, NumVar
             df(iVar,ic,jc,kc) = f(iVar,ic,jc+1,kc) - f(iVar,ic,jc,kc)
@@ -312,7 +343,7 @@ Module FD1st_order
     real( kind = rk ), intent(out)::df(1-overLAP:nx_local+overLAP,1:Ny,1-overLAP:nz_local+overLAP)
 
     integer( kind = ik ):: ic,jc,kc
-    df = 0.d0;         
+    call zero_derivative_halo(df)
     ! Here, we direct calculate the 1st order derivative of the variables
     DO kc = 1, nz_local
       DO jc = 2, Ny-1
@@ -346,7 +377,7 @@ Module FD1st_order
     real( kind = rk ), intent(out)::df(1:NumVar,1-overLAP:nx_local+overLAP,1:Ny,1-overLAP:nz_local+overLAP)
 
     integer( kind = ik ):: ic,jc,kc,iVar
-    df = 0.0_rk
+    call zero_derivative_halo(df)
     ! Here, we direct calculate the 1st order derivative of the variables
     DO kc = 1, nz_local
       DO jc = 1, Ny
@@ -366,7 +397,7 @@ Module FD1st_order
     real( kind = rk ), intent(out)::df(1:NumVar,1-overLAP:nx_local+overLAP,1:Ny,1-overLAP:nz_local+overLAP)
 
     integer( kind = ik ):: ic,jc,kc,iVar
-    df = 0.0_rk
+    call zero_derivative_halo(df)
     ! Here, we direct calculate the 1st order derivative of the variables
     DO kc = 1, nz_local
       DO jc = 1, Ny
@@ -386,7 +417,7 @@ Module FD1st_order
     real( kind = rk ), intent(out)::df(1:NumVar,1-overLAP:nx_local+overLAP,1:Ny,1-overLAP:nz_local+overLAP)
 
     integer( kind = ik ):: ic,jc,kc,iVar
-    df = 0.d0;
+    call zero_derivative_halo(df)
     ! Here, we direct calculate the 1st order derivative of the variables
     DO kc = 1, nz_local
       DO jc = 1, Ny
@@ -407,7 +438,7 @@ Module FD1st_order
 
     integer( kind = ik ):: ic,jc,kc
 
-    df = 0.0_rk
+    call zero_derivative_halo(df)
     ! Here, we direct calculate the 1st order derivative of the variables
     DO kc = 1, nz_local
       DO jc = 1, Ny

@@ -608,14 +608,14 @@ Module SF_LNS
         write(filename_flow,'(A,A,"_",I5.5,A)')'LNSResults/',trim(PertForContinue),OutputFileNo,'.dat'
         open(55,file=filename_flow,form='unformatted',access = 'stream')
         endif
-        call Parallel_OutputFunction(55,x_grid(:,:,4),Nx,Ny,nx_local,Ny)
-        call Parallel_OutputFunction(55,y_grid(:,:,4),Nx,Ny,nx_local,Ny)
-        call Parallel_OutputFunction(55,Rho_pert(:,:,4),Nx,Ny,nx_local,Ny)
-        call Parallel_OutputFunction(55,U_pert(:,:,4),Nx,Ny,nx_local,Ny)
-        call Parallel_OutputFunction(55,V_pert(:,:,4),Nx,Ny,nx_local,Ny)
-        call Parallel_OutputFunction(55,W_pert(:,:,4),Nx,Ny,nx_local,Ny)
-        call Parallel_OutputFunction(55,P_pert(:,:,4),Nx,Ny,nx_local,Ny)
-        call Parallel_OutputFunction(55,T_pert(:,:,4),Nx,Ny,nx_local,Ny)    
+        call Parallel_OutputPlane(55,x_grid)
+        call Parallel_OutputPlane(55,y_grid)
+        call Parallel_OutputPlane(55,Rho_pert)
+        call Parallel_OutputPlane(55,U_pert)
+        call Parallel_OutputPlane(55,V_pert)
+        call Parallel_OutputPlane(55,W_pert)
+        call Parallel_OutputPlane(55,P_pert)
+        call Parallel_OutputPlane(55,T_pert)
         
         if(MyId == 0) then
         close(55)
@@ -1003,8 +1003,7 @@ subroutine Phase_Locked_Solver(mpi_started,reference_length_m)
  call allocate_grid_only
  call Parallel_Allocate
  call Initialize_Grid_For_Model
- deallocate(X_grid,Y_grid,Z_grid,X_grid_total,Y_grid_total,Z_grid_total)
- deallocate(HetaDxi_total,HetaDeta_total,HetaDzeta_total)
+ deallocate(X_grid,Y_grid,Z_grid)
  ilo=1-overlap;ihi=nx_local+overlap
  klo=1-overlap;khi=nz_local+overlap
  if(MyId==0)write(*,"(A)")"We are reading the Steady fields from previous simulation"
@@ -1553,13 +1552,11 @@ contains
  call write_transient_checkpoint(n,StepsWriteData)
  end subroutine checkpoint
 subroutine allocate_grid_only
- integer::nx_min,nx_max,nz_min,nz_max,nz_total_max
+ integer::nx_min,nx_max,nz_min,nz_max
  nx_min=1-overlap;nx_max=nx_local+overlap
- nz_min=1-overlap;nz_max=nz_local+overlap;nz_total_max=Nz+overlap
+ nz_min=1-overlap;nz_max=nz_local+overlap
  allocate(Sxi_Surface(nx_min:nx_max,nz_min:nz_max))
  Sxi_Surface=0.d0
- allocate(Sxi_Surface_total(nx_min:nx_max,nz_min:nz_total_max))
- Sxi_Surface_total=0.d0
  allocate(WallSX(nx_min:nx_max,nz_min:nz_max))
  WallSX=0.d0
  allocate(WallSY(nx_min:nx_max,nz_min:nz_max))
@@ -1578,24 +1575,6 @@ subroutine allocate_grid_only
  WallSYdzeta=0.d0
  allocate(WallSZdzeta(nx_min:nx_max,nz_min:nz_max))
  WallSZdzeta=0.d0
- allocate(WALLSX_total(nx_min:nx_max,nz_min:nz_total_max))
- WALLSX_total=0.d0
- allocate(WALLSY_total(nx_min:nx_max,nz_min:nz_total_max))
- WALLSY_total=0.d0
- allocate(WALLSZ_total(nx_min:nx_max,nz_min:nz_total_max))
- WALLSZ_total=0.d0
- allocate(WALLSXdxi_total(nx_min:nx_max,nz_min:nz_total_max))
- WALLSXdxi_total=0.d0
- allocate(WALLSYdxi_total(nx_min:nx_max,nz_min:nz_total_max))
- WALLSYdxi_total=0.d0
- allocate(WALLSZdxi_total(nx_min:nx_max,nz_min:nz_total_max))
- WALLSZdxi_total=0.d0
- allocate(WALLSXdzeta_total(nx_min:nx_max,nz_min:nz_total_max))
- WALLSXdzeta_total=0.d0
- allocate(WALLSYdzeta_total(nx_min:nx_max,nz_min:nz_total_max))
- WALLSYdzeta_total=0.d0
- allocate(WALLSZdzeta_total(nx_min:nx_max,nz_min:nz_total_max))
- WALLSZdzeta_total=0.d0
  allocate(WallNormalX(nx_min:nx_max,nz_min:nz_max))
  WallNormalX=0.d0
  allocate(WallNormalY(nx_min:nx_max,nz_min:nz_max))
@@ -1614,24 +1593,6 @@ subroutine allocate_grid_only
  WallNormalYdzeta=0.d0
  allocate(WallNormalZdzeta(nx_min:nx_max,nz_min:nz_max))
  WallNormalZdzeta=0.d0
- allocate(WallNormalX_total(nx_min:nx_max,nz_min:nz_total_max))
- WallNormalX_total=0.d0
- allocate(WallNormalY_total(nx_min:nx_max,nz_min:nz_total_max))
- WallNormalY_total=0.d0
- allocate(WallNormalZ_total(nx_min:nx_max,nz_min:nz_total_max))
- WallNormalZ_total=0.d0
- allocate(WallNormalXdxi_total(nx_min:nx_max,nz_min:nz_total_max))
- WallNormalXdxi_total=0.d0
- allocate(WallNormalYdxi_total(nx_min:nx_max,nz_min:nz_total_max))
- WallNormalYdxi_total=0.d0
- allocate(WallNormalZdxi_total(nx_min:nx_max,nz_min:nz_total_max))
- WallNormalZdxi_total=0.d0
- allocate(WallNormalXdzeta_total(nx_min:nx_max,nz_min:nz_total_max))
- WallNormalXdzeta_total=0.d0
- allocate(WallNormalYdzeta_total(nx_min:nx_max,nz_min:nz_total_max))
- WallNormalYdzeta_total=0.d0
- allocate(WallNormalZdzeta_total(nx_min:nx_max,nz_min:nz_total_max))
- WallNormalZdzeta_total=0.d0
  allocate(Heta(nx_min:nx_max,1:Ny,nz_min:nz_max))
  Heta=0.d0
  allocate(HetaDxi(nx_min:nx_max,1:Ny,nz_min:nz_max))
@@ -1640,33 +1601,17 @@ subroutine allocate_grid_only
  HetaDeta=0.d0
  allocate(HetaDzeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
  HetaDzeta=0.d0
- allocate(HetaDxi_total(nx_min:nx_max,1:Ny,nz_min:nz_total_max))
- HetaDxi_total=0.d0
- allocate(HetaDeta_total(nx_min:nx_max,1:Ny,nz_min:nz_total_max))
- HetaDeta_total=0.d0
- allocate(HetaDzeta_total(nx_min:nx_max,1:Ny,nz_min:nz_total_max))
- HetaDzeta_total=0.d0
  allocate(X_grid(nx_min:nx_max,1:Ny,nz_min:nz_max))
  X_grid=0.d0
  allocate(Y_grid(nx_min:nx_max,1:Ny,nz_min:nz_max))
  Y_grid=0.d0
  allocate(Z_grid(nx_min:nx_max,1:Ny,nz_min:nz_max))
  Z_grid=0.d0
- allocate(X_grid_total(nx_min:nx_max,1:Ny,nz_min:nz_total_max))
- X_grid_total=0.d0
- allocate(Y_grid_total(nx_min:nx_max,1:Ny,nz_min:nz_total_max))
- Y_grid_total=0.d0
- allocate(Z_grid_total(nx_min:nx_max,1:Ny,nz_min:nz_total_max))
- Z_grid_total=0.d0
  allocate(Ucons0(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
  Ucons0=0.d0
  allocate(ShockH(nx_min:nx_max,nz_min:nz_max))
  ShockH=0.d0
  allocate(ShockV(nx_min:nx_max,nz_min:nz_max))
  ShockV=0.d0
- allocate(ShockH_total(nx_min:nx_max,nz_min:nz_total_max))
- ShockH_total=0.d0
- allocate(ShockV_total(nx_min:nx_max,nz_min:nz_total_max))
- ShockV_total=0.d0
 end subroutine allocate_grid_only
 end subroutine Phase_Locked_Solver

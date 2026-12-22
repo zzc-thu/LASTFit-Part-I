@@ -27,7 +27,8 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
 & , heta, hetadxi, hetadeta, hetadzeta, model, px, pxcount, scheme, &
 & twall, r, rd, shockac, shockacd, shocknormalx, shocknormalxd, &
 & shocknormaly, shocknormalyd, shocknormalz, shocknormalzd, shockxtau, &
-& shockxtaud, q_boundary, q_boundaryd, flow_aux)
+& shockxtaud, ucons0, ucons0d)
+  use MPI_Global,only:exchange_boundary_z_numvar
   IMPLICIT NONE
   INTEGER, INTENT(IN) :: nx_local, ny_local, nz_local, overlap, model, &
 & px, pxcount, scheme
@@ -138,12 +139,6 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
 & nz_local+overlap)
   REAL*8, INTENT(OUT) :: shockacd(1-overlap:nx_local+overlap, 1-overlap:&
 & nz_local+overlap)
-  REAL*8 :: ucons0(5, 1-overlap:nx_local+overlap, ny_local, 1-overlap:&
-& nz_local+overlap)
-  REAL*8 :: ucons0d(5, 1-overlap:nx_local+overlap, ny_local, 1-overlap:&
-& nz_local+overlap)
-  REAL*8, INTENT(OUT) :: flow_aux(65, 1-overlap:nx_local+overlap, &
-& ny_local, 1-overlap:nz_local+overlap)
   REAL*8 :: shockh(1-overlap:nx_local+overlap, 1-overlap:nz_local+&
 & overlap)
   REAL*8 :: shockhd(1-overlap:nx_local+overlap, 1-overlap:nz_local+&
@@ -152,9 +147,9 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
 & overlap)
   REAL*8 :: shockvd(1-overlap:nx_local+overlap, 1-overlap:nz_local+&
 & overlap)
-  REAL*8, INTENT(OUT) :: q_boundary(5, 1-overlap:nx_local+overlap, &
+  REAL*8, INTENT(OUT) :: ucons0(5, 1-overlap:nx_local+overlap, &
 & ny_local, 1-overlap:nz_local+overlap)
-  REAL*8, INTENT(OUT) :: q_boundaryd(5, 1-overlap:nx_local+overlap, &
+  REAL*8, INTENT(OUT) :: ucons0d(5, 1-overlap:nx_local+overlap, &
 & ny_local, 1-overlap:nz_local+overlap)
   REAL*8, INTENT(OUT) :: shocknormalx(1-overlap:nx_local+overlap, 1-&
 & overlap:nz_local+overlap)
@@ -177,35 +172,24 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
   REAL*8 :: outdxid(5, 1-overlap:nx_local+overlap, ny_local, 1-overlap:&
 & nz_local+overlap)
   INTEGER :: i, j, k, l
-  REAL*8 :: gcl_a(3, 3, 1-overlap:nx_local+overlap, ny_local, 1-overlap:&
-& nz_local+overlap), gcl_at(3, 3, 1-overlap:nx_local+overlap, ny_local, &
-& 1-overlap:nz_local+overlap), gcl_b(3, 1-overlap:nx_local+overlap, &
-& ny_local, 1-overlap:nz_local+overlap)
-  REAL*8 :: gcl_ad(3, 3, 1-overlap:nx_local+overlap, ny_local, 1-overlap&
-& :nz_local+overlap), gcl_atd(3, 3, 1-overlap:nx_local+overlap, ny_local&
-& , 1-overlap:nz_local+overlap), gcl_bd(3, 1-overlap:nx_local+overlap, &
-& ny_local, 1-overlap:nz_local+overlap)
-  REAL*8 :: gcl_vol(1-overlap:nx_local+overlap, ny_local, 1-overlap:&
-& nz_local+overlap), gcl_vt(1-overlap:nx_local+overlap, ny_local, 1-&
-& overlap:nz_local+overlap), gcl_dr(3, 3, 1-overlap:nx_local+overlap, &
-& ny_local, 1-overlap:nz_local+overlap), gcl_w(3, 1-overlap:nx_local+&
-& overlap, ny_local, 1-overlap:nz_local+overlap)
-  REAL*8 :: gcl_vold(1-overlap:nx_local+overlap, ny_local, 1-overlap:&
-& nz_local+overlap), gcl_vtd(1-overlap:nx_local+overlap, ny_local, 1-&
-& overlap:nz_local+overlap), gcl_wd(3, 1-overlap:nx_local+overlap, &
-& ny_local, 1-overlap:nz_local+overlap)
+  REAL*8 :: gcl_a(1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap,3,3), &
+      & gcl_at(1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap,5), gcl_b(1-overlap:nx_local+overlap, &
+      & ny_local,1-overlap:nz_local+overlap,3)
+  REAL*8 :: gcl_ad(1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap,3,3), &
+      & gcl_atd(1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap,5), gcl_bd(1-overlap:nx_local+overlap, &
+      & ny_local,1-overlap:nz_local+overlap,3)
+  REAL*8 :: gcl_vol(1-overlap:nx_local+overlap, ny_local, 1-overlap:nz_local+overlap), &
+      & gcl_vt(1-overlap:nx_local+overlap, ny_local, 1-overlap:nz_local+overlap), gcl_w(1-overlap:nx_local+overlap, &
+      & ny_local,1-overlap:nz_local+overlap,3)
+  REAL*8 :: gcl_vold(1-overlap:nx_local+overlap, ny_local, 1-overlap:nz_local+overlap), &
+      & gcl_vtd(1-overlap:nx_local+overlap, ny_local, 1-overlap:nz_local+overlap), gcl_wd(1-overlap:nx_local+overlap, &
+      & ny_local,1-overlap:nz_local+overlap,3)
   REAL*8 :: lf_sigma(3, 1-overlap:nx_local+overlap, ny_local, 1-overlap:&
 & nz_local+overlap), lf_alpha(3), gcl_dot
   REAL*8 :: lf_sigmad(3, 1-overlap:nx_local+overlap, ny_local, 1-overlap&
 & :nz_local+overlap), lf_alphad(3), gcl_dotd
   REAL*8, DIMENSION(:, :, :), ALLOCATABLE :: x_grid, y_grid, z_grid
   REAL*8, DIMENSION(:, :, :), ALLOCATABLE :: x_gridd, y_gridd, z_gridd
-  REAL*8, DIMENSION(:, :), ALLOCATABLE :: shockhdzeta, shockhdxi, &
-& shockvdzeta, shockvdxi
-  REAL*8, DIMENSION(:, :), ALLOCATABLE :: shockhdzetad, shockhdxid, &
-& shockvdzetad, shockvdxid
-  REAL*8, DIMENSION(:, :, :), ALLOCATABLE :: dxdxi, dydxi, dzdxi, dxdeta&
-& , dydeta, dzdeta, dxdzeta, dydzeta, dzdzeta
   REAL*8, DIMENSION(:, :, :), ALLOCATABLE :: jaco, invjacodt
   REAL*8, DIMENSION(:, :, :), ALLOCATABLE :: jacod, invjacodtd
   REAL*8, DIMENSION(:, :, :), ALLOCATABLE :: dxidx, dxidy, dxidz, detadx&
@@ -265,16 +249,16 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
   REAL*8, DIMENSION(:, :, :, :), ALLOCATABLE :: visfluxd
   REAL*8, DIMENSION(:), ALLOCATABLE :: l5
   REAL*8, DIMENSION(:), ALLOCATABLE :: l5d
-  REAL*8, DIMENSION(:, :, :, :), ALLOCATABLE :: cv_free, fcv_free, &
+  REAL*8, DIMENSION(5) :: cv_free, fcv_free, &
 & gcv_free, hcv_free
-  REAL*8, DIMENSION(:, :, :, :), ALLOCATABLE :: cv_freed, fcv_freed, &
+  REAL*8, DIMENSION(5) :: cv_freed, fcv_freed, &
 & gcv_freed, hcv_freed
-  REAL*8, DIMENSION(:, :, :, :), ALLOCATABLE :: cv_free_tau, &
+  REAL*8, DIMENSION(5) :: cv_free_tau, &
 & fcv_free_tau, gcv_free_tau, hcv_free_tau
-  REAL*8, DIMENSION(:, :, :, :), ALLOCATABLE :: cv_free_taud, &
+  REAL*8, DIMENSION(5) :: cv_free_taud, &
 & fcv_free_taud, gcv_free_taud, hcv_free_taud
-  REAL*8, DIMENSION(:, :, :, :), ALLOCATABLE :: fgcv_free_tau
-  REAL*8, DIMENSION(:, :, :, :), ALLOCATABLE :: fgcv_free_taud
+  REAL*8, DIMENSION(5) :: fgcv_free_tau
+  REAL*8, DIMENSION(5) :: fgcv_free_taud
   REAL*8 :: xxitau, yxitau, zxitau, xetatau, yetatau, zetatau, xzetatau&
 & , yzetatau, zzetatau
   REAL*8 :: temp, x_tau, y_tau, z_tau
@@ -300,8 +284,7 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
   EXTERNAL SF_SURF_X_D
   EXTERNAL SF_SURF_Z
   EXTERNAL SF_SURF_Z_D
-  EXTERNAL SF_LF_BOUND
-  EXTERNAL SF_LF_BOUND_D
+  EXTERNAL SF_LF_BOUNDS_D
   INTRINSIC SIGN
   EXTERNAL SF_HALO_SCALAR
   EXTERNAL SF_HALO_SCALAR_D
@@ -352,8 +335,6 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
   shocknormalz = 0.d0
   shockxtau = 0.d0
   outdxi = 0.d0
-  CALL SF_HALO_VECTOR_D(ucons0, ucons0d, nx_local, ny_local, nz_local, &
-&                 overlap, 1)
   CALL SF_HALO_SURFACE_D(shockh, shockhd, nx_local, nz_local, overlap, 1&
 &                 )
   CALL SF_HALO_SURFACE_D(shockv, shockvd, nx_local, nz_local, overlap, 1&
@@ -376,53 +357,6 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
 & nz_local+overlap))
   z_gridd = 0.0_8
   z_grid = 0.d0
-  ALLOCATE(shockhdzetad(1-overlap:nx_local+overlap, 1-overlap:nz_local+&
-& overlap))
-  ALLOCATE(shockhdzeta(1-overlap:nx_local+overlap, 1-overlap:nz_local+&
-& overlap))
-  shockhdzeta = 0.d0
-  ALLOCATE(shockhdxid(1-overlap:nx_local+overlap, 1-overlap:nz_local+&
-& overlap))
-  ALLOCATE(shockhdxi(1-overlap:nx_local+overlap, 1-overlap:nz_local+&
-& overlap))
-  shockhdxi = 0.d0
-  ALLOCATE(shockvdzetad(1-overlap:nx_local+overlap, 1-overlap:nz_local+&
-& overlap))
-  ALLOCATE(shockvdzeta(1-overlap:nx_local+overlap, 1-overlap:nz_local+&
-& overlap))
-  shockvdzeta = 0.d0
-  ALLOCATE(shockvdxid(1-overlap:nx_local+overlap, 1-overlap:nz_local+&
-& overlap))
-  ALLOCATE(shockvdxi(1-overlap:nx_local+overlap, 1-overlap:nz_local+&
-& overlap))
-  shockvdxi = 0.d0
-  ALLOCATE(dxdxi(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-& nz_local+overlap))
-  dxdxi = 0.d0
-  ALLOCATE(dydxi(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-& nz_local+overlap))
-  dydxi = 0.d0
-  ALLOCATE(dzdxi(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-& nz_local+overlap))
-  dzdxi = 0.d0
-  ALLOCATE(dxdeta(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-& nz_local+overlap))
-  dxdeta = 0.d0
-  ALLOCATE(dydeta(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-& nz_local+overlap))
-  dydeta = 0.d0
-  ALLOCATE(dzdeta(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-& nz_local+overlap))
-  dzdeta = 0.d0
-  ALLOCATE(dxdzeta(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-& nz_local+overlap))
-  dxdzeta = 0.d0
-  ALLOCATE(dydzeta(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-& nz_local+overlap))
-  dydzeta = 0.d0
-  ALLOCATE(dzdzeta(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-& nz_local+overlap))
-  dzdzeta = 0.d0
   ALLOCATE(jacod(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
 & nz_local+overlap))
   ALLOCATE(jaco(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
@@ -949,60 +883,6 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
   ALLOCATE(l5(1:5))
   l5d = 0.0_8
   l5 = 0.d0
-  ALLOCATE(cv_freed(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1-&
-& overlap:nz_local+overlap))
-  ALLOCATE(cv_free(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1-&
-& overlap:nz_local+overlap))
-  cv_freed = 0.0_8
-  cv_free = 0.d0
-  ALLOCATE(fcv_freed(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1-&
-& overlap:nz_local+overlap))
-  ALLOCATE(fcv_free(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1-&
-& overlap:nz_local+overlap))
-  fcv_freed = 0.0_8
-  fcv_free = 0.d0
-  ALLOCATE(gcv_freed(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1-&
-& overlap:nz_local+overlap))
-  ALLOCATE(gcv_free(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1-&
-& overlap:nz_local+overlap))
-  gcv_freed = 0.0_8
-  gcv_free = 0.d0
-  ALLOCATE(hcv_freed(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1-&
-& overlap:nz_local+overlap))
-  ALLOCATE(hcv_free(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1-&
-& overlap:nz_local+overlap))
-  hcv_freed = 0.0_8
-  hcv_free = 0.d0
-  ALLOCATE(cv_free_taud(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1-&
-& overlap:nz_local+overlap))
-  ALLOCATE(cv_free_tau(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1-&
-& overlap:nz_local+overlap))
-  cv_free_taud = 0.0_8
-  cv_free_tau = 0.d0
-  ALLOCATE(fcv_free_taud(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1-&
-& overlap:nz_local+overlap))
-  ALLOCATE(fcv_free_tau(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1-&
-& overlap:nz_local+overlap))
-  fcv_free_taud = 0.0_8
-  fcv_free_tau = 0.d0
-  ALLOCATE(gcv_free_taud(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1-&
-& overlap:nz_local+overlap))
-  ALLOCATE(gcv_free_tau(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1-&
-& overlap:nz_local+overlap))
-  gcv_free_taud = 0.0_8
-  gcv_free_tau = 0.d0
-  ALLOCATE(hcv_free_taud(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1-&
-& overlap:nz_local+overlap))
-  ALLOCATE(hcv_free_tau(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1-&
-& overlap:nz_local+overlap))
-  hcv_free_taud = 0.0_8
-  hcv_free_tau = 0.d0
-  ALLOCATE(fgcv_free_taud(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1&
-& -overlap:nz_local+overlap))
-  ALLOCATE(fgcv_free_tau(1:5, 1-overlap:nx_local+overlap, 1:ny_local, 1-&
-& overlap:nz_local+overlap))
-  fgcv_free_taud = 0.0_8
-  fgcv_free_tau = 0.d0
   gcl_wd = 0.0_8
   DO k=1-overlap,nz_local+overlap
     DO j=1,ny_local
@@ -1016,31 +896,18 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
         z_gridd(i, j, k) = heta(i, j, k)*wallnormalz(i, k)*shockhd(i, k)
         z_grid(i, j, k) = wallsz(i, k) + wallnormalz(i, k)*shockh(i, k)*&
 &         heta(i, j, k)
-        gcl_wd(1, i, j, k) = heta(i, j, k)*wallnormalx(i, k)*shockvd(i, &
-&         k)
-        gcl_w(1, i, j, k) = wallnormalx(i, k)*shockv(i, k)*heta(i, j, k)
-        gcl_wd(2, i, j, k) = heta(i, j, k)*wallnormaly(i, k)*shockvd(i, &
-&         k)
-        gcl_w(2, i, j, k) = wallnormaly(i, k)*shockv(i, k)*heta(i, j, k)
-        gcl_wd(3, i, j, k) = heta(i, j, k)*wallnormalz(i, k)*shockvd(i, &
-&         k)
-        gcl_w(3, i, j, k) = wallnormalz(i, k)*shockv(i, k)*heta(i, j, k)
+        gcl_wd(i,j,k,1) = heta(i, j, k)*wallnormalx(i, k)*shockvd(i, k)
+        gcl_w(i,j,k,1) = wallnormalx(i, k)*shockv(i, k)*heta(i, j, k)
+        gcl_wd(i,j,k,2) = heta(i, j, k)*wallnormaly(i, k)*shockvd(i, k)
+        gcl_w(i,j,k,2) = wallnormaly(i, k)*shockv(i, k)*heta(i, j, k)
+        gcl_wd(i,j,k,3) = heta(i, j, k)*wallnormalz(i, k)*shockvd(i, k)
+        gcl_w(i,j,k,3) = wallnormalz(i, k)*shockv(i, k)*heta(i, j, k)
       END DO
     END DO
   END DO
-  gcl_atd = 0.0_8
-  gcl_vold = 0.0_8
-  gcl_vtd = 0.0_8
-  gcl_bd = 0.0_8
-  gcl_ad = 0.0_8
-  CALL SF_GCL_GEOMETRY_D(x_grid, x_gridd, y_grid, y_gridd, z_grid, &
-&                  z_gridd, gcl_w(1, :, :, :), gcl_wd(1, :, :, :), gcl_w&
-&                  (2, :, :, :), gcl_wd(2, :, :, :), gcl_w(3, :, :, :), &
-&                  gcl_wd(3, :, :, :), nx_local, ny_local, nz_local, &
-&                  overlap, gcl_a, gcl_ad, gcl_at, gcl_atd, gcl_vol, &
-&                  gcl_vold, gcl_vt, gcl_vtd, gcl_b, gcl_bd, gcl_dr)
-  gcl_wd(3, :, :, :) = 0.0_8
-  gcl_wd(2, :, :, :) = 0.0_8
+  CALL SF_GCL_GEOMETRY_D(x_grid, x_gridd, y_grid, y_gridd, z_grid, z_gridd, gcl_w(:,:,:,1), gcl_wd(:,:,:,1), gcl_w(:, &
+      & :,:,2), gcl_wd(:,:,:,2), gcl_w(:,:,:,3), gcl_wd(:,:,:,3), nx_local, ny_local, nz_local, overlap, gcl_a, &
+      & gcl_ad, gcl_at, gcl_atd, gcl_vol, gcl_vold, gcl_vt, gcl_vtd, gcl_b, gcl_bd)
   z_gridd = 0.0_8
   y_gridd = 0.0_8
   x_gridd = 0.0_8
@@ -1050,51 +917,42 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
   IF (ALLOCATED(invjacodtd)) invjacodtd = 0.0_8
   invjacodtd = gcl_vtd
   invjacodt = gcl_vt
-  dxdxi = gcl_dr(1, 1, :, :, :)
-  dydxi = gcl_dr(2, 1, :, :, :)
-  dzdxi = gcl_dr(3, 1, :, :, :)
-  dxdeta = gcl_dr(1, 2, :, :, :)
-  dydeta = gcl_dr(2, 2, :, :, :)
-  dzdeta = gcl_dr(3, 2, :, :, :)
-  dxdzeta = gcl_dr(1, 3, :, :, :)
-  dydzeta = gcl_dr(2, 3, :, :, :)
-  dzdzeta = gcl_dr(3, 3, :, :, :)
   IF (ALLOCATED(dxidxd)) dxidxd = 0.0_8
-  dxidxd = gcl_a(1, 1, :, :, :)*jacod + jaco*gcl_ad(1, 1, :, :, :)
-  dxidx = jaco*gcl_a(1, 1, :, :, :)
+  dxidxd = gcl_a(:,:,:,1,1)*jacod + jaco*gcl_ad(:,:,:,1,1)
+  dxidx = jaco*gcl_a(:,:,:,1,1)
   IF (ALLOCATED(dxidyd)) dxidyd = 0.0_8
-  dxidyd = gcl_a(1, 2, :, :, :)*jacod + jaco*gcl_ad(1, 2, :, :, :)
-  dxidy = jaco*gcl_a(1, 2, :, :, :)
+  dxidyd = gcl_a(:,:,:,1,2)*jacod + jaco*gcl_ad(:,:,:,1,2)
+  dxidy = jaco*gcl_a(:,:,:,1,2)
   IF (ALLOCATED(dxidzd)) dxidzd = 0.0_8
-  dxidzd = gcl_a(1, 3, :, :, :)*jacod + jaco*gcl_ad(1, 3, :, :, :)
-  dxidz = jaco*gcl_a(1, 3, :, :, :)
+  dxidzd = gcl_a(:,:,:,1,3)*jacod + jaco*gcl_ad(:,:,:,1,3)
+  dxidz = jaco*gcl_a(:,:,:,1,3)
   IF (ALLOCATED(dxidtd)) dxidtd = 0.0_8
-  dxidtd = gcl_b(1, :, :, :)*jacod + jaco*gcl_bd(1, :, :, :)
-  dxidt = jaco*gcl_b(1, :, :, :)
+  dxidtd = gcl_b(:,:,:,1)*jacod + jaco*gcl_bd(:,:,:,1)
+  dxidt = jaco*gcl_b(:,:,:,1)
   IF (ALLOCATED(detadxd)) detadxd = 0.0_8
-  detadxd = gcl_a(2, 1, :, :, :)*jacod + jaco*gcl_ad(2, 1, :, :, :)
-  detadx = jaco*gcl_a(2, 1, :, :, :)
+  detadxd = gcl_a(:,:,:,2,1)*jacod + jaco*gcl_ad(:,:,:,2,1)
+  detadx = jaco*gcl_a(:,:,:,2,1)
   IF (ALLOCATED(detadyd)) detadyd = 0.0_8
-  detadyd = gcl_a(2, 2, :, :, :)*jacod + jaco*gcl_ad(2, 2, :, :, :)
-  detady = jaco*gcl_a(2, 2, :, :, :)
+  detadyd = gcl_a(:,:,:,2,2)*jacod + jaco*gcl_ad(:,:,:,2,2)
+  detady = jaco*gcl_a(:,:,:,2,2)
   IF (ALLOCATED(detadzd)) detadzd = 0.0_8
-  detadzd = gcl_a(2, 3, :, :, :)*jacod + jaco*gcl_ad(2, 3, :, :, :)
-  detadz = jaco*gcl_a(2, 3, :, :, :)
+  detadzd = gcl_a(:,:,:,2,3)*jacod + jaco*gcl_ad(:,:,:,2,3)
+  detadz = jaco*gcl_a(:,:,:,2,3)
   IF (ALLOCATED(detadtd)) detadtd = 0.0_8
-  detadtd = gcl_b(2, :, :, :)*jacod + jaco*gcl_bd(2, :, :, :)
-  detadt = jaco*gcl_b(2, :, :, :)
+  detadtd = gcl_b(:,:,:,2)*jacod + jaco*gcl_bd(:,:,:,2)
+  detadt = jaco*gcl_b(:,:,:,2)
   IF (ALLOCATED(dzetadxd)) dzetadxd = 0.0_8
-  dzetadxd = gcl_a(3, 1, :, :, :)*jacod + jaco*gcl_ad(3, 1, :, :, :)
-  dzetadx = jaco*gcl_a(3, 1, :, :, :)
+  dzetadxd = gcl_a(:,:,:,3,1)*jacod + jaco*gcl_ad(:,:,:,3,1)
+  dzetadx = jaco*gcl_a(:,:,:,3,1)
   IF (ALLOCATED(dzetadyd)) dzetadyd = 0.0_8
-  dzetadyd = gcl_a(3, 2, :, :, :)*jacod + jaco*gcl_ad(3, 2, :, :, :)
-  dzetady = jaco*gcl_a(3, 2, :, :, :)
+  dzetadyd = gcl_a(:,:,:,3,2)*jacod + jaco*gcl_ad(:,:,:,3,2)
+  dzetady = jaco*gcl_a(:,:,:,3,2)
   IF (ALLOCATED(dzetadzd)) dzetadzd = 0.0_8
-  dzetadzd = gcl_a(3, 3, :, :, :)*jacod + jaco*gcl_ad(3, 3, :, :, :)
-  dzetadz = jaco*gcl_a(3, 3, :, :, :)
+  dzetadzd = gcl_a(:,:,:,3,3)*jacod + jaco*gcl_ad(:,:,:,3,3)
+  dzetadz = jaco*gcl_a(:,:,:,3,3)
   IF (ALLOCATED(dzetadtd)) dzetadtd = 0.0_8
-  dzetadtd = gcl_b(3, :, :, :)*jacod + jaco*gcl_bd(3, :, :, :)
-  dzetadt = jaco*gcl_b(3, :, :, :)
+  dzetadtd = gcl_b(:,:,:,3)*jacod + jaco*gcl_bd(:,:,:,3)
+  dzetadt = jaco*gcl_b(:,:,:,3)
   DO k=1-overlap,nz_local+overlap
     DO j=1,ny_local
       DO i=1-overlap,nx_local+overlap
@@ -1133,20 +991,6 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
       END DO
     END DO
   END DO
-  shockhd = 0.0_8
-  CALL SF_SURF_X_D(shockhdxi, shockhdxid, shockh, shockhd, nx_local, &
-&            nz_local, overlap)
-  CALL SF_HALO_SURFACE(shockhdxi, nx_local, nz_local, overlap, -1)
-  shockhd = 0.0_8
-  CALL SF_SURF_Z_D(shockhdzeta, shockhdzetad, shockh, shockhd, nx_local&
-&            , nz_local, overlap)
-  CALL SF_HALO_SURFACE(shockhdzeta, nx_local, nz_local, overlap, 1)
-  CALL SF_SURF_X_D(shockvdxi, shockvdxid, shockv, shockvd, nx_local, &
-&            nz_local, overlap)
-  CALL SF_HALO_SURFACE(shockvdxi, nx_local, nz_local, overlap, -1)
-  CALL SF_SURF_Z_D(shockvdzeta, shockvdzetad, shockv, shockvd, nx_local&
-&            , nz_local, overlap)
-  CALL SF_HALO_SURFACE(shockvdzeta, nx_local, nz_local, overlap, 1)
   j = ny_local
   shockxtaud = 0.0_8
   shocknormalxd = 0.0_8
@@ -1179,32 +1023,27 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
 &       shockztaud(i, k)
       shockvn(i, k) = shocknormalx(i, k)*shockxtau(i, k) + shocknormaly(&
 &       i, k)*shockytau(i, k) + shocknormalz(i, k)*shockztau(i, k)
-      temp0 = gcl_at(2, 1, i, j, k)
-      temp1 = gcl_at(2, 2, i, j, k)
-      temp2 = gcl_at(2, 3, i, j, k)
-      gcl_dotd = temp0*shocknormalxd(i, k) + shocknormalx(i, k)*gcl_atd(&
-&       2, 1, i, j, k) + temp1*shocknormalyd(i, k) + shocknormaly(i, k)*&
-&       gcl_atd(2, 2, i, j, k) + temp2*shocknormalzd(i, k) + &
-&       shocknormalz(i, k)*gcl_atd(2, 3, i, j, k)
+      temp0 = gcl_at(i,j,k,2)
+      temp1 = gcl_at(i,j,k,4)
+      temp2 = gcl_at(i,j,k,5)
+      gcl_dotd = temp0*shocknormalxd(i, k) + shocknormalx(i, k)*gcl_atd(i,j,k,2) + temp1*shocknormalyd(i, &
+      & k) + shocknormaly(i, k)*gcl_atd(i,j,k,4) + temp2*shocknormalzd(i, k) + shocknormalz(i, k)*gcl_atd(i,j,k,5)
       gcl_dot = shocknormalx(i, k)*temp0 + shocknormaly(i, k)*temp1 + &
 &       shocknormalz(i, k)*temp2
       temp2 = jaco(i, j, k)/nablaeta(i, j, k)
-      temp1 = gcl_at(2, 1, i, j, k) - shocknormalx(i, k)*gcl_dot
-      ax_taud(i, k) = temp2*(gcl_atd(2, 1, i, j, k)-gcl_dot*&
-&       shocknormalxd(i, k)-shocknormalx(i, k)*gcl_dotd) + temp1*(jacod(&
-&       i, j, k)-temp2*nablaetad(i, j, k))/nablaeta(i, j, k)
+      temp1 = gcl_at(i,j,k,2) - shocknormalx(i, k)*gcl_dot
+      ax_taud(i, k) = temp2*(gcl_atd(i,j,k,2)-gcl_dot*shocknormalxd(i, k)-shocknormalx(i, &
+      & k)*gcl_dotd) + temp1*(jacod(i, j, k)-temp2*nablaetad(i, j, k))/nablaeta(i, j, k)
       ax_tau(i, k) = temp1*temp2
       temp2 = jaco(i, j, k)/nablaeta(i, j, k)
-      temp1 = gcl_at(2, 2, i, j, k) - shocknormaly(i, k)*gcl_dot
-      ay_taud(i, k) = temp2*(gcl_atd(2, 2, i, j, k)-gcl_dot*&
-&       shocknormalyd(i, k)-shocknormaly(i, k)*gcl_dotd) + temp1*(jacod(&
-&       i, j, k)-temp2*nablaetad(i, j, k))/nablaeta(i, j, k)
+      temp1 = gcl_at(i,j,k,4) - shocknormaly(i, k)*gcl_dot
+      ay_taud(i, k) = temp2*(gcl_atd(i,j,k,4)-gcl_dot*shocknormalyd(i, k)-shocknormaly(i, &
+      & k)*gcl_dotd) + temp1*(jacod(i, j, k)-temp2*nablaetad(i, j, k))/nablaeta(i, j, k)
       ay_tau(i, k) = temp1*temp2
       temp2 = jaco(i, j, k)/nablaeta(i, j, k)
-      temp1 = gcl_at(2, 3, i, j, k) - shocknormalz(i, k)*gcl_dot
-      az_taud(i, k) = temp2*(gcl_atd(2, 3, i, j, k)-gcl_dot*&
-&       shocknormalzd(i, k)-shocknormalz(i, k)*gcl_dotd) + temp1*(jacod(&
-&       i, j, k)-temp2*nablaetad(i, j, k))/nablaeta(i, j, k)
+      temp1 = gcl_at(i,j,k,5) - shocknormalz(i, k)*gcl_dot
+      az_taud(i, k) = temp2*(gcl_atd(i,j,k,5)-gcl_dot*shocknormalzd(i, k)-shocknormalz(i, &
+      & k)*gcl_dotd) + temp1*(jacod(i, j, k)-temp2*nablaetad(i, j, k))/nablaeta(i, j, k)
       az_tau(i, k) = temp1*temp2
     END DO
   END DO
@@ -1219,8 +1058,6 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
 &                         )
   CALL SF_HALO_VECTOR_D(ucons0, ucons0d, nx_local, ny_local, nz_local, &
 &                 overlap, 1)
-  q_boundaryd = ucons0d
-  q_boundary = ucons0
   lf_sigmad = 0.0_8
   DO k=1-overlap,nz_local+overlap
     DO j=1,ny_local
@@ -1381,48 +1218,16 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
 &           temp2*dzetadzd(i, j, k)+dzetadt(i, j, k)*ucons0d(l, i, j, k)&
 &           +temp1*dzetadtd(i, j, k)-temp0*jacod(i, j, k))/jaco(i, j, k)
           invhhat(l, i, j, k) = temp0
-          temp4 = ucons0(l, i, j, k)
-          fpd(l, i, j, k) = 0.5d0*(invfhatd(l, i, j, k)+temp4*sigma_xid+&
-&           sigma_xi*ucons0d(l, i, j, k))
-          fp(l, i, j, k) = 0.5d0*(invfhat(l, i, j, k)+sigma_xi*temp4)
-          temp4 = ucons0(l, i, j, k)
-          gpd(l, i, j, k) = 0.5d0*(invghatd(l, i, j, k)+temp4*sigma_etad&
-&           +sigma_eta*ucons0d(l, i, j, k))
-          gp(l, i, j, k) = 0.5d0*(invghat(l, i, j, k)+sigma_eta*temp4)
-          temp4 = ucons0(l, i, j, k)
-          hpd(l, i, j, k) = 0.5d0*(invhhatd(l, i, j, k)+temp4*&
-&           sigma_zetad+sigma_zeta*ucons0d(l, i, j, k))
-          hp(l, i, j, k) = 0.5d0*(invhhat(l, i, j, k)+sigma_zeta*temp4)
-          temp4 = ucons0(l, i, j, k)
-          fmd(l, i, j, k) = 0.5d0*(invfhatd(l, i, j, k)-temp4*sigma_xid-&
-&           sigma_xi*ucons0d(l, i, j, k))
-          fm(l, i, j, k) = 0.5d0*(invfhat(l, i, j, k)-sigma_xi*temp4)
-          temp4 = ucons0(l, i, j, k)
-          gmd(l, i, j, k) = 0.5d0*(invghatd(l, i, j, k)-temp4*sigma_etad&
-&           -sigma_eta*ucons0d(l, i, j, k))
-          gm(l, i, j, k) = 0.5d0*(invghat(l, i, j, k)-sigma_eta*temp4)
-          temp4 = ucons0(l, i, j, k)
-          hmd(l, i, j, k) = 0.5d0*(invhhatd(l, i, j, k)-temp4*&
-&           sigma_zetad-sigma_zeta*ucons0d(l, i, j, k))
-          hm(l, i, j, k) = 0.5d0*(invhhat(l, i, j, k)-sigma_zeta*temp4)
         END DO
       END DO
     END DO
   END DO
   lf_alphad = 0.0_8
-  CALL SF_LF_BOUND_D(lf_alpha(1), lf_alphad(1), lf_sigma(1, :, :, :), &
-&              lf_sigmad(1, :, :, :), nx_local, ny_local, nz_local, &
-&              overlap)
-  CALL SF_LF_BOUND_D(lf_alpha(2), lf_alphad(2), lf_sigma(2, :, :, :), &
-&              lf_sigmad(2, :, :, :), nx_local, ny_local, nz_local, &
-&              overlap)
-  CALL SF_LF_BOUND_D(lf_alpha(3), lf_alphad(3), lf_sigma(3, :, :, :), &
-&              lf_sigmad(3, :, :, :), nx_local, ny_local, nz_local, &
-&              overlap)
+  CALL SF_LF_BOUNDS_D(lf_alpha,lf_alphad,lf_sigma,lf_sigmad,nx_local,ny_local,nz_local,overlap)
 ! Spatially frozen smooth LF bound; constants have identically zero dissipation.
-  DO k=1-overlap,nz_local+overlap
+  DO k=1,nz_local
     DO j=1,ny_local
-      DO i=1-overlap,nx_local+overlap
+      DO i=1,nx_local
         fpd(:, i, j, k) = .5d0*(invfhatd(:, i, j, k)+ucons0(:, i, j, k)*&
 &         lf_alphad(1)+lf_alpha(1)*ucons0d(:, i, j, k))
         fp(:, i, j, k) = .5d0*(invfhat(:, i, j, k)+lf_alpha(1)*ucons0(:&
@@ -1456,22 +1261,14 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
       END DO
     END DO
   END DO
-  CALL SF_HALO_SCALAR_D(u, ud, nx_local, ny_local, nz_local, overlap, 1)
-  CALL SF_HALO_SCALAR_D(v, vd, nx_local, ny_local, nz_local, overlap, 1)
-  CALL SF_HALO_SCALAR_D(w, wd, nx_local, ny_local, nz_local, overlap, 1)
-  CALL SF_HALO_SCALAR_D(t, td, nx_local, ny_local, nz_local, overlap, 1)
-  CALL SF_HALO_VECTOR_D(fp, fpd, nx_local, ny_local, nz_local, overlap, &
-&                 1)
-  CALL SF_HALO_VECTOR_D(fm, fmd, nx_local, ny_local, nz_local, overlap, &
-&                 1)
-  CALL SF_HALO_VECTOR_D(gp, gpd, nx_local, ny_local, nz_local, overlap, &
-&                 -1)
-  CALL SF_HALO_VECTOR_D(gm, gmd, nx_local, ny_local, nz_local, overlap, &
-&                 -1)
-  CALL SF_HALO_VECTOR_D(hp, hpd, nx_local, ny_local, nz_local, overlap, &
-&                 -1)
-  CALL SF_HALO_VECTOR_D(hm, hmd, nx_local, ny_local, nz_local, overlap, &
-&                 -1)
+  call sf_halo_x_vector(fp,nx_local,ny_local,nz_local,overlap,1)
+  call sf_halo_x_vector(fpd,nx_local,ny_local,nz_local,overlap,1)
+  call sf_halo_x_vector(fm,nx_local,ny_local,nz_local,overlap,1)
+  call sf_halo_x_vector(fmd,nx_local,ny_local,nz_local,overlap,1)
+  call exchange_boundary_z_numvar(hp,faces_only=.true.)
+  call exchange_boundary_z_numvar(hpd,faces_only=.true.)
+  call exchange_boundary_z_numvar(hm,faces_only=.true.)
+  call exchange_boundary_z_numvar(hmd,faces_only=.true.)
   CALL SF_UP_X_D(fpdxi, fpdxid, fp, fpd, nx_local, ny_local, nz_local, &
 &          overlap)
   CALL SF_DOWN_X_D(fmdxi, fmdxid, fm, fmd, nx_local, ny_local, nz_local&
@@ -1532,34 +1329,10 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
 &            , overlap)
   CALL SF_GRAD_Z_D(tdzeta, tdzetad, t, td, nx_local, ny_local, nz_local&
 &            , overlap)
-  CALL SF_HALO_SCALAR_D(udxi, udxid, nx_local, ny_local, nz_local, &
-&                 overlap, -1)
-  CALL SF_HALO_SCALAR_D(udeta, udetad, nx_local, ny_local, nz_local, &
-&                 overlap, 1)
-  CALL SF_HALO_SCALAR_D(udzeta, udzetad, nx_local, ny_local, nz_local, &
-&                 overlap, 1)
-  CALL SF_HALO_SCALAR_D(vdxi, vdxid, nx_local, ny_local, nz_local, &
-&                 overlap, -1)
-  CALL SF_HALO_SCALAR_D(vdeta, vdetad, nx_local, ny_local, nz_local, &
-&                 overlap, 1)
-  CALL SF_HALO_SCALAR_D(vdzeta, vdzetad, nx_local, ny_local, nz_local, &
-&                 overlap, 1)
-  CALL SF_HALO_SCALAR_D(wdxi, wdxid, nx_local, ny_local, nz_local, &
-&                 overlap, -1)
-  CALL SF_HALO_SCALAR_D(wdeta, wdetad, nx_local, ny_local, nz_local, &
-&                 overlap, 1)
-  CALL SF_HALO_SCALAR_D(wdzeta, wdzetad, nx_local, ny_local, nz_local, &
-&                 overlap, 1)
-  CALL SF_HALO_SCALAR_D(tdxi, tdxid, nx_local, ny_local, nz_local, &
-&                 overlap, -1)
-  CALL SF_HALO_SCALAR_D(tdeta, tdetad, nx_local, ny_local, nz_local, &
-&                 overlap, 1)
-  CALL SF_HALO_SCALAR_D(tdzeta, tdzetad, nx_local, ny_local, nz_local, &
-&                 overlap, 1)
   local_temp = pr_ref*(gamma-1.d0)*mach_ref*mach_ref
-  DO k=1-overlap,nz_local+overlap
+  DO k=1,nz_local
     DO j=1,ny_local
-      DO i=1-overlap,nx_local+overlap
+      DO i=1,nx_local
         temp4 = csthlnd_ref + t(i, j, k)
         temp3 = t(i, j, k)**1.5d0/temp4
         mud(i, j, k) = (csthlnd_ref+1.d0)*(1.5d0*t(i, j, k)**0.5D0-temp3&
@@ -1745,12 +1518,10 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
       END DO
     END DO
   END DO
-  CALL SF_HALO_VECTOR_D(visfhat, visfhatd, nx_local, ny_local, nz_local&
-&                 , overlap, 1)
-  CALL SF_HALO_VECTOR_D(visghat, visghatd, nx_local, ny_local, nz_local&
-&                 , overlap, -1)
-  CALL SF_HALO_VECTOR_D(vishhat, vishhatd, nx_local, ny_local, nz_local&
-&                 , overlap, -1)
+  call sf_halo_x_vector(visfhat,nx_local,ny_local,nz_local,overlap,1)
+  call sf_halo_x_vector(visfhatd,nx_local,ny_local,nz_local,overlap,1)
+  call exchange_boundary_z_numvar(vishhat,faces_only=.true.)
+  call exchange_boundary_z_numvar(vishhatd,faces_only=.true.)
   CALL SF_CENTER_X_D(visfhatdxi, visfhatdxid, visfhat, visfhatd, &
 &              nx_local, ny_local, nz_local, overlap)
   CALL SF_CENTER_Y_D(visghatdeta, visghatdetad, visghat, visghatd, &
@@ -1827,15 +1598,12 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
       CALL UTOCV_CPG1_D(rho_free(i, j, k), rho_freed(i, j, k), u_free(i&
 &                 , j, k), u_freed(i, j, k), v_free(i, j, k), v_freed(i&
 &                 , j, k), w_free(i, j, k), w_freed(i, j, k), p_free(i, &
-&                 j, k), p_freed(i, j, k), cv_free(:, i, j, k), cv_freed&
-&                 (:, i, j, k), gamma)
+&                 j, k), p_freed(i, j, k), cv_free(:), cv_freed(:), gamma)
       CALL UTOFLUX_CPG3D1_D(rho_free(i, j, k), rho_freed(i, j, k), &
 &                     u_free(i, j, k), u_freed(i, j, k), v_free(i, j, k)&
 &                     , v_freed(i, j, k), w_free(i, j, k), w_freed(i, j&
-&                     , k), p_free(i, j, k), p_freed(i, j, k), fcv_free(&
-&                     :, i, j, k), fcv_freed(:, i, j, k), gcv_free(:, i&
-&                     , j, k), gcv_freed(:, i, j, k), hcv_free(:, i, j, &
-&                     k), hcv_freed(:, i, j, k), gamma)
+&                     , k), p_free(i, j, k), p_freed(i, j, k), fcv_free(:), fcv_freed(:), gcv_free(:), gcv_freed(:),&
+      & hcv_free(:), hcv_freed(:), gamma)
       CALL UTOCV_TAU1_D(rho_free(i, j, k), rho_freed(i, j, k), u_free(i&
 &                 , j, k), u_freed(i, j, k), v_free(i, j, k), v_freed(i&
 &                 , j, k), w_free(i, j, k), w_freed(i, j, k), &
@@ -1843,8 +1611,7 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
 &                 u_pert_tau(i, j, k), u_pert_taud(i, j, k), v_pert_tau(&
 &                 i, j, k), v_pert_taud(i, j, k), w_pert_tau(i, j, k), &
 &                 w_pert_taud(i, j, k), p_pert_tau(i, j, k), p_pert_taud&
-&                 (i, j, k), cv_free_tau(:, i, j, k), cv_free_taud(:, i&
-&                 , j, k), gamma)
+&                 (i, j, k), cv_free_tau(:), cv_free_taud(:), gamma)
       CALL UTOFLUX_TAU1_D(rho_free(i, j, k), rho_freed(i, j, k), u_free(&
 &                   i, j, k), u_freed(i, j, k), v_free(i, j, k), v_freed&
 &                   (i, j, k), w_free(i, j, k), w_freed(i, j, k), p_free&
@@ -1853,42 +1620,39 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
 &                   u_pert_taud(i, j, k), v_pert_tau(i, j, k), &
 &                   v_pert_taud(i, j, k), w_pert_tau(i, j, k), &
 &                   w_pert_taud(i, j, k), p_pert_tau(i, j, k), &
-&                   p_pert_taud(i, j, k), fcv_free_tau(:, i, j, k), &
-&                   fcv_free_taud(:, i, j, k), gcv_free_tau(:, i, j, k)&
-&                   , gcv_free_taud(:, i, j, k), hcv_free_tau(:, i, j, k&
-&                   ), hcv_free_taud(:, i, j, k), gamma)
+&                   p_pert_taud(i, j, k), fcv_free_tau(:), &
+&                   fcv_free_taud(:), gcv_free_tau(:)&
+&                   , gcv_free_taud(:), hcv_free_tau(:), hcv_free_taud(:), gamma)
       sum_l5_fgd = 0.0_8
       sum_l5_ud = 0.0_8
       sum_l5_fg_fd = 0.0_8
       DO l=1,5
         temp4 = r(l, i, j, k)
-        temp3 = invf(l, i, j, k) - fcv_free(l, i, j, k)
-        temp2 = invg(l, i, j, k) - gcv_free(l, i, j, k)
-        temp1 = invh(l, i, j, k) - hcv_free(l, i, j, k)
+        temp3 = invf(l, i, j, k) - fcv_free(l)
+        temp2 = invg(l, i, j, k) - gcv_free(l)
+        temp1 = invh(l, i, j, k) - hcv_free(l)
         fgd = temp4*lam5d + lam5*rd(l, i, j, k) + temp3*ax_taud(i, k) + &
-&         ax_tau(i, k)*(invfd(l, i, j, k)-fcv_freed(l, i, j, k)) + temp2&
-&         *ay_taud(i, k) + ay_tau(i, k)*(invgd(l, i, j, k)-gcv_freed(l, &
-&         i, j, k)) + temp1*az_taud(i, k) + az_tau(i, k)*(invhd(l, i, j&
-&         , k)-hcv_freed(l, i, j, k))
+&         ax_tau(i, k)*(invfd(l, i, j, k)-fcv_freed(l)) + temp2&
+&         *ay_taud(i, k) + ay_tau(i, k)*(invgd(l, i, j, k)-gcv_freed(l)) + temp1*az_taud(i, k) + az_tau(i, k)*(invhd(l, i, j&
+&         , k)-hcv_freed(l))
         fg = lam5*temp4 + ax_tau(i, k)*temp3 + ay_tau(i, k)*temp2 + &
 &         az_tau(i, k)*temp1
-        temp4 = fcv_free_tau(l, i, j, k)
-        temp3 = gcv_free_tau(l, i, j, k)
-        temp2 = hcv_free_tau(l, i, j, k)
-        fgcv_free_taud(l, i, j, k) = temp4*shocknormalxd(i, k) + &
-&         shocknormalx(i, k)*fcv_free_taud(l, i, j, k) + temp3*&
-&         shocknormalyd(i, k) + shocknormaly(i, k)*gcv_free_taud(l, i, j&
-&         , k) + temp2*shocknormalzd(i, k) + shocknormalz(i, k)*&
-&         hcv_free_taud(l, i, j, k)
-        fgcv_free_tau(l, i, j, k) = shocknormalx(i, k)*temp4 + &
+        temp4 = fcv_free_tau(l)
+        temp3 = gcv_free_tau(l)
+        temp2 = hcv_free_tau(l)
+        fgcv_free_taud(l) = temp4*shocknormalxd(i, k) + &
+&         shocknormalx(i, k)*fcv_free_taud(l) + temp3*&
+&         shocknormalyd(i, k) + shocknormaly(i, k)*gcv_free_taud(l) + temp2*shocknormalzd(i, k) + shocknormalz(i, k)*&
+&         hcv_free_taud(l)
+        fgcv_free_tau(l) = shocknormalx(i, k)*temp4 + &
 &         shocknormaly(i, k)*temp3 + shocknormalz(i, k)*temp2
-        temp4 = cv_free_tau(l, i, j, k)
-        fg_fd = fgcv_free_taud(l, i, j, k) - temp4*shockvnd(i, k) - &
-&         shockvn(i, k)*cv_free_taud(l, i, j, k)
-        fg_f = fgcv_free_tau(l, i, j, k) - shockvn(i, k)*temp4
-        temp4 = ucons0(l, i, j, k) - cv_free(l, i, j, k)
+        temp4 = cv_free_tau(l)
+        fg_fd = fgcv_free_taud(l) - temp4*shockvnd(i, k) - &
+&         shockvn(i, k)*cv_free_taud(l)
+        fg_f = fgcv_free_tau(l) - shockvn(i, k)*temp4
+        temp4 = ucons0(l, i, j, k) - cv_free(l)
         sum_l5_ud = sum_l5_ud + temp4*l5d(l) + l5(l)*(ucons0d(l, i, j, k&
-&         )-cv_freed(l, i, j, k))
+&         )-cv_freed(l))
         sum_l5_u = sum_l5_u + l5(l)*temp4
         sum_l5_fgd = sum_l5_fgd + fg*l5d(l) + l5(l)*fgd
         sum_l5_fg = sum_l5_fg + l5(l)*fg
@@ -1913,50 +1677,6 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
       shockac(i, k) = temp3
     END DO
   END DO
-  flow_aux(1, :, :, :) = rho
-  flow_aux(2, :, :, :) = u
-  flow_aux(3, :, :, :) = v
-  flow_aux(4, :, :, :) = w
-  flow_aux(5, :, :, :) = p
-  flow_aux(6, :, :, :) = t
-  flow_aux(7, :, :, :) = cs
-  flow_aux(8, :, :, :) = mu
-  flow_aux(9, :, :, :) = udxi
-  flow_aux(10, :, :, :) = udeta
-  flow_aux(11, :, :, :) = udzeta
-  flow_aux(12, :, :, :) = vdxi
-  flow_aux(13, :, :, :) = vdeta
-  flow_aux(14, :, :, :) = vdzeta
-  flow_aux(15, :, :, :) = wdxi
-  flow_aux(16, :, :, :) = wdeta
-  flow_aux(17, :, :, :) = wdzeta
-  flow_aux(18, :, :, :) = tdxi
-  flow_aux(19, :, :, :) = tdeta
-  flow_aux(20, :, :, :) = tdzeta
-  flow_aux(21, :, :, :) = udx
-  flow_aux(22, :, :, :) = udy
-  flow_aux(23, :, :, :) = udz
-  flow_aux(24, :, :, :) = vdx
-  flow_aux(25, :, :, :) = vdy
-  flow_aux(26, :, :, :) = vdz
-  flow_aux(27, :, :, :) = wdx
-  flow_aux(28, :, :, :) = wdy
-  flow_aux(29, :, :, :) = wdz
-  flow_aux(30, :, :, :) = tdx
-  flow_aux(31, :, :, :) = tdy
-  flow_aux(32, :, :, :) = tdz
-  flow_aux(33:37, :, :, :) = invf
-  flow_aux(38:42, :, :, :) = invg
-  flow_aux(43:47, :, :, :) = invh
-  flow_aux(48:52, :, :, :) = visf
-  flow_aux(53:57, :, :, :) = visg
-  flow_aux(58:62, :, :, :) = vish
-  flow_aux(63, :, :, :) = bigu_xi
-  flow_aux(64, :, :, :) = bigu_eta
-  flow_aux(65, :, :, :) = bigu_zeta
-  CALL SF_HALO_VECTOR_D(r, rd, nx_local, ny_local, nz_local, overlap, 1)
-  CALL SF_HALO_SURFACE_D(shockac, shockacd, nx_local, nz_local, overlap&
-&                  , 1)
   IF (ALLOCATED(x_gridd)) THEN
     DEALLOCATE(x_gridd)
   END IF
@@ -1969,31 +1689,6 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
     DEALLOCATE(z_gridd)
   END IF
   DEALLOCATE(z_grid)
-  IF (ALLOCATED(shockhdxid)) THEN
-    DEALLOCATE(shockhdxid)
-  END IF
-  DEALLOCATE(shockhdxi)
-  IF (ALLOCATED(shockhdzetad)) THEN
-    DEALLOCATE(shockhdzetad)
-  END IF
-  DEALLOCATE(shockhdzeta)
-  IF (ALLOCATED(shockvdxid)) THEN
-    DEALLOCATE(shockvdxid)
-  END IF
-  DEALLOCATE(shockvdxi)
-  IF (ALLOCATED(shockvdzetad)) THEN
-    DEALLOCATE(shockvdzetad)
-  END IF
-  DEALLOCATE(shockvdzeta)
-  DEALLOCATE(dxdxi)
-  DEALLOCATE(dxdeta)
-  DEALLOCATE(dxdzeta)
-  DEALLOCATE(dydxi)
-  DEALLOCATE(dydeta)
-  DEALLOCATE(dydzeta)
-  DEALLOCATE(dzdxi)
-  DEALLOCATE(dzdeta)
-  DEALLOCATE(dzdzeta)
   IF (ALLOCATED(jacod)) THEN
     DEALLOCATE(jacod)
   END IF
@@ -2346,42 +2041,6 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
     DEALLOCATE(l5d)
   END IF
   DEALLOCATE(l5)
-  IF (ALLOCATED(cv_freed)) THEN
-    DEALLOCATE(cv_freed)
-  END IF
-  DEALLOCATE(cv_free)
-  IF (ALLOCATED(fcv_freed)) THEN
-    DEALLOCATE(fcv_freed)
-  END IF
-  DEALLOCATE(fcv_free)
-  IF (ALLOCATED(gcv_freed)) THEN
-    DEALLOCATE(gcv_freed)
-  END IF
-  DEALLOCATE(gcv_free)
-  IF (ALLOCATED(hcv_freed)) THEN
-    DEALLOCATE(hcv_freed)
-  END IF
-  DEALLOCATE(hcv_free)
-  IF (ALLOCATED(cv_free_taud)) THEN
-    DEALLOCATE(cv_free_taud)
-  END IF
-  DEALLOCATE(cv_free_tau)
-  IF (ALLOCATED(fcv_free_taud)) THEN
-    DEALLOCATE(fcv_free_taud)
-  END IF
-  DEALLOCATE(fcv_free_tau)
-  IF (ALLOCATED(gcv_free_taud)) THEN
-    DEALLOCATE(gcv_free_taud)
-  END IF
-  DEALLOCATE(gcv_free_tau)
-  IF (ALLOCATED(hcv_free_taud)) THEN
-    DEALLOCATE(hcv_free_taud)
-  END IF
-  DEALLOCATE(hcv_free_tau)
-  IF (ALLOCATED(fgcv_free_taud)) THEN
-    DEALLOCATE(fgcv_free_taud)
-  END IF
-  DEALLOCATE(fgcv_free_tau)
 END SUBROUTINE SF_COUPLED_PRIMAL_D
 
 !  Differentiation of utoflux_cpg3d1 in forward (tangent) mode:
@@ -5433,15 +5092,8 @@ SUBROUTINE SF_PROJECT_GIVEN_NORMAL_D(q, qd, sv, svd, snx, snxd, sny, &
   IF (model .EQ. 1 .AND. px .EQ. 0 .AND. scheme .EQ. 1) THEN
     DO k=1,nz
       DO j=2,ny-1
-        IF (scheme .EQ. 5) THEN
-          primd(1:5, 1, j, k) = 4.d0*primd(1:5, 2, j, k) - 6.d0*primd(1:&
-&           5, 3, j, k) + 4.d0*primd(1:5, 4, j, k) - primd(1:5, 5, j, k)
-          prim(1:5, 1, j, k) = 4.d0*prim(1:5, 2, j, k) - 6.d0*prim(1:5, &
-&           3, j, k) + 4.d0*prim(1:5, 4, j, k) - prim(1:5, 5, j, k)
-        ELSE
           primd(1:5, 1, j, k) = primd(1:5, 2, j, k)
           prim(1:5, 1, j, k) = prim(1:5, 2, j, k)
-        END IF
         temp3 = gamma*(mach*mach)
         temp2 = prim(5, 1, j, k)/prim(1, 1, j, k)
         primd(6, 1, j, k) = temp3*(primd(5, 1, j, k)-temp2*primd(1, 1, j&
@@ -5518,7 +5170,7 @@ END SUBROUTINE SF_PROJECT_GIVEN_NORMAL_D
 ! All discrete curls use the SAME tensor-product derivative as the flux centre.
 SUBROUTINE SF_GCL_GEOMETRY_D(x, xd, y, yd, z, zd, wx, wxd, wy, wyd, wz, &
 & wzd, nx, ny, nz, overlap, a, ad, at, atd, volume, volumed, volumet, &
-& volumetd, b, bd, dr)
+& volumetd, b, bd)
   IMPLICIT NONE
   INTEGER, INTENT(IN) :: nx, ny, nz, overlap
   REAL*8, INTENT(IN) :: x(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap&
@@ -5532,147 +5184,100 @@ SUBROUTINE SF_GCL_GEOMETRY_D(x, xd, y, yd, z, zd, wx, wxd, wy, wyd, wz, &
 & overlap, ny, 1-overlap:nz+overlap), wyd(1-overlap:nx+overlap, ny, 1-&
 & overlap:nz+overlap), wzd(1-overlap:nx+overlap, ny, 1-overlap:nz+&
 & overlap)
-  REAL*8, INTENT(OUT) :: a(3, 3, 1-overlap:nx+overlap, ny, 1-overlap:nz+&
-& overlap), at(3, 3, 1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), &
-& volume(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), volumet(1-&
-& overlap:nx+overlap, ny, 1-overlap:nz+overlap), b(3, 1-overlap:nx+&
-& overlap, ny, 1-overlap:nz+overlap), dr(3, 3, 1-overlap:nx+overlap, ny&
-& , 1-overlap:nz+overlap)
-  REAL*8, INTENT(OUT) :: ad(3, 3, 1-overlap:nx+overlap, ny, 1-overlap:nz&
-& +overlap), atd(3, 3, 1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), &
-& volumed(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), volumetd(1-&
-& overlap:nx+overlap, ny, 1-overlap:nz+overlap), bd(3, 1-overlap:nx+&
-& overlap, ny, 1-overlap:nz+overlap)
-  REAL*8 :: dx(3, 1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), dy(3&
-& , 1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), dz(3, 1-overlap:nx+&
-& overlap, ny, 1-overlap:nz+overlap), dwy(3, 1-overlap:nx+overlap, ny, 1&
-& -overlap:nz+overlap), dwz(3, 1-overlap:nx+overlap, ny, 1-overlap:nz+&
-& overlap)
-  REAL*8 :: dxd(3, 1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), dyd(&
-& 3, 1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), dzd(3, 1-overlap:&
-& nx+overlap, ny, 1-overlap:nz+overlap), dwyd(3, 1-overlap:nx+overlap, &
-& ny, 1-overlap:nz+overlap), dwzd(3, 1-overlap:nx+overlap, ny, 1-overlap&
-& :nz+overlap)
-  REAL*8 :: pot(3, 1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), tpot&
-& (3, 1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), p(3, 1-overlap:nx&
-& +overlap, ny, 1-overlap:nz+overlap), ct(3, 1-overlap:nx+overlap, ny, 1&
-& -overlap:nz+overlap), da(1-overlap:nx+overlap, ny, 1-overlap:nz+&
-& overlap), dt(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), s(1-&
-& overlap:nx+overlap, ny, 1-overlap:nz+overlap)
-  REAL*8 :: potd(3, 1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), &
-& tpotd(3, 1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), pd(3, 1-&
-& overlap:nx+overlap, ny, 1-overlap:nz+overlap), ctd(3, 1-overlap:nx+&
-& overlap, ny, 1-overlap:nz+overlap), dad(1-overlap:nx+overlap, ny, 1-&
-& overlap:nz+overlap), dtd(1-overlap:nx+overlap, ny, 1-overlap:nz+&
-& overlap), sd(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap)
+  REAL*8, INTENT(OUT) :: a(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3,3), at(1-overlap:nx+overlap,ny, &
+      & 1-overlap:nz+overlap,5), volume(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), &
+      & volumet(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), b(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+  REAL*8, INTENT(OUT) :: ad(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3,3), atd(1-overlap:nx+overlap,ny, &
+      & 1-overlap:nz+overlap,5), volumed(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), &
+      & volumetd(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), bd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+  REAL*8 :: dy(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), dz(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), &
+      & dwy(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), dwz(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+  REAL*8 :: dyd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), dzd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), &
+      & dwyd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), dwzd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+  REAL*8 :: pot(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), tpot(1-overlap:nx+overlap,ny,1-overlap:nz+overlap, &
+      & 3), ct(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), da(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), &
+      & dt(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), s(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap)
+  REAL*8 :: potd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), tpotd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap, &
+      & 3), ctd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), dad(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), &
+      & dtd(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), sd(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap)
   INTEGER :: d, p0
   EXTERNAL SF_METRIC_GRAD
   EXTERNAL SF_METRIC_GRAD_D
-  dwyd = 0.0_8
-  dwzd = 0.0_8
-  dxd = 0.0_8
-  dyd = 0.0_8
-  dzd = 0.0_8
 ! Raw coordinates include a possible affine-periodic z component (regular model).
   DO d=1,3
-    CALL SF_METRIC_GRAD_D(dx(d, :, :, :), dxd(d, :, :, :), x, xd, d, 1, &
-&                   1, nx, ny, nz, overlap)
-    CALL SF_METRIC_GRAD_D(dy(d, :, :, :), dyd(d, :, :, :), y, yd, d, 1, &
-&                   1, nx, ny, nz, overlap)
-    CALL SF_METRIC_GRAD_D(dz(d, :, :, :), dzd(d, :, :, :), z, zd, d, 1, &
-&                   1, nx, ny, nz, overlap)
-    CALL SF_METRIC_GRAD_D(dwy(d, :, :, :), dwyd(d, :, :, :), wy, wyd, d&
-&                   , 1, 0, nx, ny, nz, overlap)
-    CALL SF_METRIC_GRAD_D(dwz(d, :, :, :), dwzd(d, :, :, :), wz, wzd, d&
-&                   , 1, 0, nx, ny, nz, overlap)
+    CALL SF_METRIC_GRAD_D(dy(:,:,:,d), dyd(:,:,:,d), y, yd, d, 1, 3, nx, ny, nz, overlap)
+    CALL SF_METRIC_GRAD_D(dz(:,:,:,d), dzd(:,:,:,d), z, zd, d, 1, 3, nx, ny, nz, overlap)
+    IF (d /= 2) CALL SF_METRIC_GRAD_D(dwy(:,:,:,d), dwyd(:,:,:,d), wy, wyd, d, 1, 2, nx, ny, nz, overlap)
+    CALL SF_METRIC_GRAD_D(dwz(:,:,:,d), dwzd(:,:,:,d), wz, wzd, d, 1, 2, nx, ny, nz, overlap)
   END DO
-  DO d=1,3
-    dr(1, d, :, :, :) = dx(d, :, :, :)
-    dr(2, d, :, :, :) = dy(d, :, :, :)
-    dr(3, d, :, :, :) = dz(d, :, :, :)
-  END DO
-  tpotd = 0.0_8
-  potd = 0.0_8
 ! A_x=curl(y grad z), A_y=-curl(x grad z), A_z=curl(x grad y).
 ! Avoid multiplying by unwrapped z itself, so regular periodic extrusion is valid.
   DO d=1,3
-    potd(d, :, :, :) = dz(d, :, :, :)*yd + y*dzd(d, :, :, :)
-    pot(d, :, :, :) = y*dz(d, :, :, :)
-    tpotd(d, :, :, :) = dz(d, :, :, :)*wyd + wy*dzd(d, :, :, :) + dwz(d&
-&     , :, :, :)*yd + y*dwzd(d, :, :, :)
-    tpot(d, :, :, :) = wy*dz(d, :, :, :) + y*dwz(d, :, :, :)
+    potd(:,:,:,d) = dz(:,:,:,d)*yd + y*dzd(:,:,:,d)
+    pot(:,:,:,d) = y*dz(:,:,:,d)
+    tpotd(:,:,:,d) = dz(:,:,:,d)*wyd + wy*dzd(:,:,:,d) + dwz(:,:,:,d)*yd + y*dwzd(:,:,:,d)
+    tpot(:,:,:,d) = wy*dz(:,:,:,d) + y*dwz(:,:,:,d)
   END DO
-  ad = 0.0_8
-  CALL SF_METRIC_CURL_D(pot, potd, nx, ny, nz, overlap, a(:, 1, :, :, :)&
-&                 , ad(:, 1, :, :, :))
-  atd = 0.0_8
-  CALL SF_METRIC_CURL_D(tpot, tpotd, nx, ny, nz, overlap, at(:, 1, :, :&
-&                 , :), atd(:, 1, :, :, :))
+  CALL SF_METRIC_CURL_D(pot, potd, nx, ny, nz, overlap, a(:,:,:,:,1), ad(:,:,:,:,1))
+  CALL SF_METRIC_CURL_D(tpot, tpotd, nx, ny, nz, overlap, at(:,:,:,1:3), atd(:,:,:,1:3))
+! T_t=wy grad z+y grad wz-grad(y wz); curl(T_t)=d A_x/dt exactly.
+! The subtracted discrete gradient restores the correct continuum grid flux.
+  sd = wz*yd + y*wzd
+  s = y*wz
   DO d=1,3
-    potd(d, :, :, :) = -(dz(d, :, :, :)*xd+x*dzd(d, :, :, :))
-    pot(d, :, :, :) = -(x*dz(d, :, :, :))
-    tpotd(d, :, :, :) = -(dz(d, :, :, :)*wxd) - wx*dzd(d, :, :, :) - dwz&
-&     (d, :, :, :)*xd - x*dwzd(d, :, :, :)
-    tpot(d, :, :, :) = -(wx*dz(d, :, :, :)) - x*dwz(d, :, :, :)
+    CALL SF_METRIC_GRAD_D(da, dad, s, sd, d, 1, 2, nx, ny, nz, overlap)
+    potd(:,:,:,d) = (tpot(:,:,:,d)-da)*xd + x*(tpotd(:,:,:,d)-dad)
+    pot(:,:,:,d) = x*(tpot(:,:,:,d)-da)
   END DO
-  CALL SF_METRIC_CURL_D(pot, potd, nx, ny, nz, overlap, a(:, 2, :, :, :)&
-&                 , ad(:, 2, :, :, :))
-  CALL SF_METRIC_CURL_D(tpot, tpotd, nx, ny, nz, overlap, at(:, 2, :, :&
-&                 , :), atd(:, 2, :, :, :))
+  CALL SF_METRIC_CURL_D(pot, potd, nx, ny, nz, overlap, ct, ctd)
   DO d=1,3
-    potd(d, :, :, :) = dy(d, :, :, :)*xd + x*dyd(d, :, :, :)
-    pot(d, :, :, :) = x*dy(d, :, :, :)
-    tpotd(d, :, :, :) = dy(d, :, :, :)*wxd + wx*dyd(d, :, :, :) + dwy(d&
-&     , :, :, :)*xd + x*dwyd(d, :, :, :)
-    tpot(d, :, :, :) = wx*dy(d, :, :, :) + x*dwy(d, :, :, :)
+    potd(:,:,:,d) = -(dz(:,:,:,d)*xd+x*dzd(:,:,:,d))
+    pot(:,:,:,d) = -(x*dz(:,:,:,d))
+    IF (d /= 2) THEN
+      tpotd(:,:,:,d) = -(dz(:,:,:,d)*wxd) - wx*dzd(:,:,:,d) - dwz(:,:,:,d)*xd - x*dwzd(:,:,:,d)
+      tpot(:,:,:,d) = -(wx*dz(:,:,:,d)) - x*dwz(:,:,:,d)
+    END IF
   END DO
-  CALL SF_METRIC_CURL_D(pot, potd, nx, ny, nz, overlap, a(:, 3, :, :, :)&
-&                 , ad(:, 3, :, :, :))
-  CALL SF_METRIC_CURL_D(tpot, tpotd, nx, ny, nz, overlap, at(:, 3, :, :&
-&                 , :), atd(:, 3, :, :, :))
+  CALL SF_METRIC_CURL_D(pot, potd, nx, ny, nz, overlap, a(:,:,:,:,2), ad(:,:,:,:,2))
+  CALL SF_METRIC_CURL_ETA(tpot,nx,ny,nz,overlap,at(:,:,:,4))
+  CALL SF_METRIC_CURL_ETA(tpotd,nx,ny,nz,overlap,atd(:,:,:,4))
+  DO d=1,3
+    potd(:,:,:,d) = dy(:,:,:,d)*xd + x*dyd(:,:,:,d)
+    pot(:,:,:,d) = x*dy(:,:,:,d)
+    IF (d /= 2) THEN
+      tpotd(:,:,:,d) = dy(:,:,:,d)*wxd + wx*dyd(:,:,:,d) + dwy(:,:,:,d)*xd + x*dwyd(:,:,:,d)
+      tpot(:,:,:,d) = wx*dy(:,:,:,d) + x*dwy(:,:,:,d)
+    END IF
+  END DO
+  CALL SF_METRIC_CURL_D(pot, potd, nx, ny, nz, overlap, a(:,:,:,:,3), ad(:,:,:,:,3))
+  CALL SF_METRIC_CURL_ETA(tpot,nx,ny,nz,overlap,at(:,:,:,5))
+  CALL SF_METRIC_CURL_ETA(tpotd,nx,ny,nz,overlap,atd(:,:,:,5))
 ! V=div(x A_x). Differentiate this exact DISCRETE definition in time.
   volume = 0.d0
   volumet = 0.d0
   volumetd = 0.0_8
   volumed = 0.0_8
-  dtd = 0.0_8
-  dad = 0.0_8
   DO d=1,3
     p0 = -1
     IF (d .EQ. 1) p0 = 1
-    sd = a(d, 1, :, :, :)*xd + x*ad(d, 1, :, :, :)
-    s = x*a(d, 1, :, :, :)
-    CALL SF_METRIC_GRAD_D(da, dad, s, sd, d, p0, 0, nx, ny, nz, overlap)
-    sd = a(d, 1, :, :, :)*wxd + wx*ad(d, 1, :, :, :) + at(d, 1, :, :, :)&
-&     *xd + x*atd(d, 1, :, :, :)
-    s = wx*a(d, 1, :, :, :) + x*at(d, 1, :, :, :)
-    CALL SF_METRIC_GRAD_D(dt, dtd, s, sd, d, p0, 0, nx, ny, nz, overlap)
+    sd = a(:,:,:,d,1)*xd + x*ad(:,:,:,d,1)
+    s = x*a(:,:,:,d,1)
+    CALL SF_METRIC_GRAD_D(da, dad, s, sd, d, p0, 2, nx, ny, nz, overlap)
+    sd = a(:,:,:,d,1)*wxd + wx*ad(:,:,:,d,1) + at(:,:,:,d)*xd + x*atd(:,:,:,d)
+    s = wx*a(:,:,:,d,1) + x*at(:,:,:,d)
+    CALL SF_METRIC_GRAD_D(dt, dtd, s, sd, d, p0, 2, nx, ny, nz, overlap)
     volumed = volumed + dad
     volume = volume + da
     volumetd = volumetd + dtd
     volumet = volumet + dt
   END DO
-! T_t=wy grad z+y grad wz-grad(y wz); curl(T_t)=d A_x/dt exactly.
-! The subtracted discrete gradient restores the correct continuum grid flux.
-  sd = wz*yd + y*wzd
-  s = y*wz
-  pd = 0.0_8
+  CALL SF_METRIC_FINISH(volume,-1,nx,ny,nz,overlap)
+  CALL SF_METRIC_FINISH(volumed,-1,nx,ny,nz,overlap)
+  CALL SF_METRIC_FINISH(volumet,-1,nx,ny,nz,overlap)
+  CALL SF_METRIC_FINISH(volumetd,-1,nx,ny,nz,overlap)
   DO d=1,3
-    CALL SF_METRIC_GRAD_D(da, dad, s, sd, d, 1, 0, nx, ny, nz, overlap)
-    pd(d, :, :, :) = dz(d, :, :, :)*wyd + wy*dzd(d, :, :, :) + dwz(d, :&
-&     , :, :)*yd + y*dwzd(d, :, :, :) - dad
-    p(d, :, :, :) = wy*dz(d, :, :, :) + y*dwz(d, :, :, :) - da
-    potd(d, :, :, :) = p(d, :, :, :)*xd + x*pd(d, :, :, :)
-    pot(d, :, :, :) = x*p(d, :, :, :)
-  END DO
-  ctd = 0.0_8
-  CALL SF_METRIC_CURL_D(pot, potd, nx, ny, nz, overlap, ct, ctd)
-  bd = 0.0_8
-  DO d=1,3
-    bd(d, :, :, :) = ctd(d, :, :, :) - at(d, 1, :, :, :)*xd - x*atd(d, 1&
-&     , :, :, :) - a(d, 1, :, :, :)*wxd - wx*ad(d, 1, :, :, :)
-    b(d, :, :, :) = -(wx*a(d, 1, :, :, :)) - x*at(d, 1, :, :, :) + ct(d&
-&     , :, :, :)
+    bd(:,:,:,d) = ctd(:,:,:,d) - at(:,:,:,d)*xd - x*atd(:,:,:,d) - a(:,:,:,d,1)*wxd - wx*ad(:,:,:,d,1)
+    b(:,:,:,d) = -(wx*a(:,:,:,d,1)) - x*at(:,:,:,d) + ct(:,:,:,d)
   END DO
 END SUBROUTINE SF_GCL_GEOMETRY_D
 
@@ -5682,38 +5287,11 @@ END SUBROUTINE SF_GCL_GEOMETRY_D
 SUBROUTINE SF_METRIC_CURL_D(p, pd, nx, ny, nz, overlap, c, cd)
   IMPLICIT NONE
   INTEGER, INTENT(IN) :: nx, ny, nz, overlap
-  REAL*8, INTENT(IN) :: p(3, 1-overlap:nx+overlap, ny, 1-overlap:nz+&
-& overlap)
-  REAL*8, INTENT(IN) :: pd(3, 1-overlap:nx+overlap, ny, 1-overlap:nz+&
-& overlap)
-  REAL*8, INTENT(OUT) :: c(3, 1-overlap:nx+overlap, ny, 1-overlap:nz+&
-& overlap)
-  REAL*8, INTENT(OUT) :: cd(3, 1-overlap:nx+overlap, ny, 1-overlap:nz+&
-& overlap)
-  REAL*8 :: a(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), b(1-&
-& overlap:nx+overlap, ny, 1-overlap:nz+overlap)
-  REAL*8 :: ad(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), bd(1-&
-& overlap:nx+overlap, ny, 1-overlap:nz+overlap)
-  EXTERNAL SF_METRIC_GRAD
-  EXTERNAL SF_METRIC_GRAD_D
-  ad = 0.0_8
-  CALL SF_METRIC_GRAD_D(a, ad, p(3, :, :, :), pd(3, :, :, :), 2, 1, 0, &
-&                 nx, ny, nz, overlap)
-  bd = 0.0_8
-  CALL SF_METRIC_GRAD_D(b, bd, p(2, :, :, :), pd(2, :, :, :), 3, 1, 0, &
-&                 nx, ny, nz, overlap)
-  cd(1, :, :, :) = ad - bd
-  c(1, :, :, :) = a - b
-  CALL SF_METRIC_GRAD_D(a, ad, p(1, :, :, :), pd(1, :, :, :), 3, -1, 0, &
-&                 nx, ny, nz, overlap)
-  CALL SF_METRIC_GRAD_D(b, bd, p(3, :, :, :), pd(3, :, :, :), 1, 1, 0, &
-&                 nx, ny, nz, overlap)
-  cd(2, :, :, :) = ad - bd
-  c(2, :, :, :) = a - b
-  CALL SF_METRIC_GRAD_D(a, ad, p(2, :, :, :), pd(2, :, :, :), 1, 1, 0, &
-&                 nx, ny, nz, overlap)
-  CALL SF_METRIC_GRAD_D(b, bd, p(1, :, :, :), pd(1, :, :, :), 2, -1, 0, &
-&                 nx, ny, nz, overlap)
-  cd(3, :, :, :) = ad - bd
-  c(3, :, :, :) = a - b
+  REAL*8, INTENT(INOUT) :: p(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+  REAL*8, INTENT(INOUT) :: pd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+  REAL*8, INTENT(OUT) :: c(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+  REAL*8, INTENT(OUT) :: cd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+  ! Curl is linear. Apply the same directional stencils and boundary extension.
+  call sf_metric_curl(p,nx,ny,nz,overlap,c)
+  call sf_metric_curl(pd,nx,ny,nz,overlap,cd)
 END SUBROUTINE SF_METRIC_CURL_D

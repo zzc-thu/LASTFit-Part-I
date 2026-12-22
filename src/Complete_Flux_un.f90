@@ -1,5 +1,5 @@
 ! Shared nonlinear/AD primal, derived only from dd59.
-subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free, &
+subroutine sf_coupled_primal(ucons_in,shockh,shockv,rho_free,u_free,v_free, &
  &w_free,p_free,rho_pert_tau,u_pert_tau,v_pert_tau,w_pert_tau, &
  &p_pert_tau,nx_local,ny_local,nz_local,overlap,gamma, &
  &mach_ref,re_ref,csthlnd_ref,pr_ref,laxfrismall,wallsx, &
@@ -8,13 +8,35 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
  &wallnormalydxi,wallnormalzdxi,wallnormalxdzeta,wallnormalydzeta,wallnormalzdzeta,heta, &
  &hetadxi,hetadeta,hetadzeta,model,px,pxcount, &
  &scheme,twall,r,shockac,shocknormalx,shocknormaly, &
- &shocknormalz,shockxtau,q_boundary,flow_aux)
+ &shocknormalz,shockxtau,ucons0,publish,geometry_ready,surfaces_ready)
+use MPI_Global,only:exchange_boundary_z_numvar
+use SF_Constant,only:DPLUR_Methods
+use SF_CFD_Global,only:Select_Kind_Solver,accepted_lf_alpha
+use SF_CFD_Global,only: g_x_grid=>x_grid, g_y_grid=>y_grid, g_z_grid=>z_grid, g_shockytau=>shockytau
+use SF_CFD_Global,only: g_shockztau=>shockztau, g_shockvn=>shockvn, g_ax_tau=>ax_tau, g_ay_tau=>ay_tau
+use SF_CFD_Global,only: g_az_tau=>az_tau, g_jaco=>jaco, g_invjacodt=>invjacodt, g_dxdxi=>dxdxi
+use SF_CFD_Global,only: g_dydxi=>dydxi, g_dzdxi=>dzdxi, g_dxdeta=>dxdeta, g_dydeta=>dydeta
+use SF_CFD_Global,only: g_dzdeta=>dzdeta, g_dxdzeta=>dxdzeta, g_dydzeta=>dydzeta, g_dzdzeta=>dzdzeta
+use SF_CFD_Global,only: g_dxidx=>dxidx, g_dxidy=>dxidy, g_dxidz=>dxidz, g_dxidt=>dxidt
+use SF_CFD_Global,only: g_detadx=>detadx, g_detady=>detady, g_detadz=>detadz, g_detadt=>detadt
+use SF_CFD_Global,only: g_dzetadx=>dzetadx, g_dzetady=>dzetady, g_dzetadz=>dzetadz, g_dzetadt=>dzetadt
+use SF_CFD_Global,only: g_nablaxi=>nablaxi, g_nablaeta=>nablaeta, g_nablazeta=>nablazeta, g_rho=>rho
+use SF_CFD_Global,only: g_u=>u, g_v=>v, g_w=>w, g_p=>p
+use SF_CFD_Global,only: g_t=>t, g_cs=>cs, g_mu=>mu, g_bigu_xi=>bigu_xi
+use SF_CFD_Global,only: g_bigu_eta=>bigu_eta, g_bigu_zeta=>bigu_zeta, g_udx=>udx, g_udy=>udy
+use SF_CFD_Global,only: g_udz=>udz, g_vdx=>vdx, g_vdy=>vdy, g_vdz=>vdz
+use SF_CFD_Global,only: g_wdx=>wdx, g_wdy=>wdy, g_wdz=>wdz, g_tdx=>tdx
+use SF_CFD_Global,only: g_tdy=>tdy, g_tdz=>tdz, g_invf=>invf, g_invg=>invg
+use SF_CFD_Global,only: g_invh=>invh, g_visf=>visf, g_visg=>visg, g_vish=>vish
+use SF_CFD_Global,only: g_shocknormalx=>shocknormalx, g_shocknormaly=>shocknormaly, g_shocknormalz=>shocknormalz,&
+      & g_shockxtau=>shockxtau
     implicit none
+logical,intent(in)::publish,geometry_ready,surfaces_ready
     integer,intent(in) :: nx_local,ny_local,nz_local,overlap,model,px,pxcount,scheme
     real(8),intent(in) :: twall
     real(8),intent(in) :: ucons_in(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap)
-    real(8),intent(in) :: shockh_in(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
-    real(8),intent(in) :: shockv_in(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)    
+    real(8),intent(inout) :: shockh(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
+    real(8),intent(inout) :: shockv(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
     real(8),intent(in) :: gamma,mach_ref,re_ref,csthlnd_ref,pr_ref,laxfrismall    
     real(8),intent(in) :: wallsx(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
     real(8),intent(in) :: wallsy(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
@@ -51,28 +73,22 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
     real(8),intent(out):: r(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap)
     real(8),intent(out):: shockac(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
     
-    real(8) :: ucons0(5,1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap)
-    real(8),intent(out)::flow_aux(65,1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap)
-    real(8) :: shockh(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
-    real(8) :: shockv(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
-    real(8),intent(out):: q_boundary(5,1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap)
+    real(8),intent(out) :: ucons0(5,1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap)
     real(8),intent(out):: shocknormalx(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
     real(8),intent(out):: shocknormaly(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
     real(8),intent(out):: shocknormalz(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
     real(8),intent(out):: shockxtau(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
     real(8) :: outdxi(5,1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap)
     integer::i,j,k,l
-    real(8)::gcl_a(3,3,1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap),gcl_at(3,3, &
-      & 1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap),gcl_b(3,1-overlap:nx_local+overlap,ny_local, &
-      & 1-overlap:nz_local+overlap)
-    real(8)::gcl_vol(1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap),gcl_vt(1-overlap:nx_local+overlap, &
-      & ny_local,1-overlap:nz_local+overlap),gcl_dr(3,3,1-overlap:nx_local+overlap,ny_local, &
-      & 1-overlap:nz_local+overlap),gcl_w(3,1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap)
+    real(8)::gcl_a(1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap,3,3), &
+      & gcl_at(1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap,5),gcl_b(1-overlap:nx_local+overlap, &
+      & ny_local,1-overlap:nz_local+overlap,3)
+    real(8)::gcl_vol(1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap), &
+      & gcl_vt(1-overlap:nx_local+overlap, ny_local,1-overlap:nz_local+overlap),gcl_dr(1-overlap:nx_local+overlap, &
+      & ny_local,1-overlap:nz_local+overlap,3,3),gcl_w(1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap,3)
     real(8)::lf_sigma(3,1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap),lf_alpha(3),gcl_dot
 
     real(8),dimension(:,:,:),  allocatable::x_grid,y_grid,z_grid
-    real(8),dimension(:,:),    allocatable::shockhdzeta,shockhdxi,shockvdzeta,shockvdxi
-    real(8),dimension(:,:,:),  allocatable::dxdxi,dydxi,dzdxi,dxdeta,dydeta,dzdeta,dxdzeta,dydzeta,dzdzeta
     real(8),dimension(:,:,:),  allocatable::jaco,invjacodt
     real(8),dimension(:,:,:),  allocatable::dxidx,dxidy,dxidz,detadx,detady,detadz,dzetadx,dzetady,dzetadz
     real(8),dimension(:,:,:),  allocatable::nablaxi,nablaeta,nablazeta
@@ -93,9 +109,9 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
     real(8),dimension(:,:,:,:),allocatable::visfhatdxi,visghatdeta,vishhatdzeta
     real(8),dimension(:,:,:,:),allocatable::visflux  
     real(8),dimension(:),      allocatable::l5
-    real(8),dimension(:,:,:,:),allocatable::cv_free,fcv_free,gcv_free,hcv_free
-    real(8),dimension(:,:,:,:),allocatable::cv_free_tau,fcv_free_tau,gcv_free_tau,hcv_free_tau
-    real(8),dimension(:,:,:,:),allocatable::fgcv_free_tau
+    real(8),dimension(5)::cv_free,fcv_free,gcv_free,hcv_free
+    real(8),dimension(5)::cv_free_tau,fcv_free_tau,gcv_free_tau,hcv_free_tau
+    real(8),dimension(5)::fgcv_free_tau
     
     real(8)::xxitau,yxitau,zxitau,xetatau,yetatau,zetatau,xzetatau,yzetatau,zzetatau
     real(8)::temp,x_tau,y_tau,z_tau
@@ -107,168 +123,89 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
 
     
     ucons0=ucons_in
-    shockh=shockh_in
-    shockv=shockv_in
+! Only halo points of the caller-owned shock fields are updated.
     r=0.d0
     shockac=0.d0
-    shocknormalx=0.d0
-    shocknormaly=0.d0
-    shocknormalz=0.d0
-    shockxtau=0.d0
     outdxi=0.d0
-    call sf_halo_vector(ucons0,nx_local,ny_local,nz_local,overlap,1)
+if(.not.surfaces_ready)then
     call sf_halo_surface(shockh,nx_local,nz_local,overlap,1)
     call sf_halo_surface(shockv,nx_local,nz_local,overlap,1)
+endif
     allocate(x_grid(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    x_grid = 0.d0
 
     allocate(y_grid(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    y_grid = 0.d0
 
     allocate(z_grid(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    z_grid = 0.d0
-
-    allocate(shockhdzeta(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap))
-    shockhdzeta = 0.d0
-
-    allocate(shockhdxi(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap))
-    shockhdxi = 0.d0
-
-    allocate(shockvdzeta(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap))
-    shockvdzeta = 0.d0
-
-    allocate(shockvdxi(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap))
-    shockvdxi = 0.d0
-
-    allocate(dxdxi(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    dxdxi = 0.d0
-
-    allocate(dydxi(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    dydxi = 0.d0
-
-    allocate(dzdxi(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    dzdxi = 0.d0
-
-    allocate(dxdeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    dxdeta = 0.d0
-
-    allocate(dydeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    dydeta = 0.d0
-
-    allocate(dzdeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    dzdeta = 0.d0
-
-    allocate(dxdzeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    dxdzeta = 0.d0
-
-    allocate(dydzeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    dydzeta = 0.d0
-
-    allocate(dzdzeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    dzdzeta = 0.d0
 
     allocate(jaco(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    jaco = 0.d0
 
     allocate(invjacodt(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    invjacodt = 0.d0
 
     allocate(dxidx(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    dxidx = 0.d0
 
     allocate(dxidy(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    dxidy = 0.d0
 
     allocate(dxidz(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    dxidz = 0.d0
 
     allocate(detadx(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    detadx = 0.d0
 
     allocate(detady(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    detady = 0.d0
 
     allocate(detadz(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    detadz = 0.d0
 
     allocate(dzetadx(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    dzetadx = 0.d0
 
     allocate(dzetady(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    dzetady = 0.d0
 
     allocate(dzetadz(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    dzetadz = 0.d0
 
     allocate(nablaxi(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    nablaxi = 0.d0
 
     allocate(nablaeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    nablaeta = 0.d0
 
     allocate(nablazeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    nablazeta = 0.d0
 
 
 
 
     allocate(dxidt(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    dxidt = 0.d0
 
     allocate(detadt(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    detadt = 0.d0
 
     allocate(dzetadt(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    dzetadt = 0.d0
 
 
     allocate(shockytau(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap))
-    shockytau = 0.d0
 
     allocate(shockztau(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap))
-    shockztau = 0.d0
 
     allocate(shockvn(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap))
-    shockvn = 0.d0
 
     allocate(ax_tau(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap))
-    ax_tau = 0.d0
 
     allocate(ay_tau(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap))
-    ay_tau = 0.d0
 
     allocate(az_tau(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap))
-    az_tau = 0.d0
 
     allocate(rho(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    rho = 0.d0
 
     allocate(u(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    u = 0.d0
 
     allocate(v(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    v = 0.d0
 
     allocate(w(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    w = 0.d0
 
     allocate(p(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    p = 0.d0
 
     allocate(t(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    t = 0.d0
 
     allocate(cs(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    cs = 0.d0
 
     allocate(bigu_xi(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    bigu_xi = 0.d0
 
     allocate(bigu_eta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    bigu_eta = 0.d0
 
     allocate(bigu_zeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    bigu_zeta = 0.d0
 
     allocate(invf(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
     invf = 0.d0
@@ -280,13 +217,10 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
     invh = 0.d0
 
     allocate(invfhat(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    invfhat = 0.d0
 
     allocate(invghat(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    invghat = 0.d0
 
     allocate(invhhat(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    invhhat = 0.d0
 
     allocate(fp(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
     fp = 0.d0
@@ -325,7 +259,6 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
     hmdzeta = 0.d0
 
     allocate(invflux(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    invflux = 0.d0
 
     allocate(udxi(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
     udxi = 0.d0
@@ -430,76 +363,69 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
     vishhatdzeta = 0.d0
 
     allocate(visflux(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    visflux = 0.d0
 
     allocate(l5(1:5))
     l5 = 0.d0
 
-    allocate(cv_free(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    cv_free = 0.d0
-
-    allocate(fcv_free(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    fcv_free = 0.d0
-
-    allocate(gcv_free(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    gcv_free = 0.d0
-
-    allocate(hcv_free(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    hcv_free = 0.d0
-
-    allocate(cv_free_tau(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    cv_free_tau = 0.d0
-
-    allocate(fcv_free_tau(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    fcv_free_tau = 0.d0
-
-    allocate(gcv_free_tau(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    gcv_free_tau = 0.d0
-
-    allocate(hcv_free_tau(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    hcv_free_tau = 0.d0
-
-    allocate(fgcv_free_tau(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    fgcv_free_tau = 0.d0
 
     
+if(geometry_ready)then
+    jaco=g_jaco
+    invjacodt=g_invjacodt
+    dxidx=g_dxidx
+    dxidy=g_dxidy
+    dxidz=g_dxidz
+    dxidt=g_dxidt
+    detadx=g_detadx
+    detady=g_detady
+    detadz=g_detadz
+    detadt=g_detadt
+    dzetadx=g_dzetadx
+    dzetady=g_dzetady
+    dzetadz=g_dzetadz
+    dzetadt=g_dzetadt
+    nablaxi=g_nablaxi
+    nablaeta=g_nablaeta
+    nablazeta=g_nablazeta
+    shocknormalx=g_shocknormalx
+    shocknormaly=g_shocknormaly
+    shocknormalz=g_shocknormalz
+    shockxtau=g_shockxtau
+    shockytau=g_shockytau
+    shockztau=g_shockztau
+    shockvn=g_shockvn
+    ax_tau=g_ax_tau
+    ay_tau=g_ay_tau
+    az_tau=g_az_tau
+else
     do k=1-overlap,nz_local+overlap
     do j=1,ny_local
     do i=1-overlap,nx_local+overlap
       x_grid(i,j,k)=wallsx(i,k)+wallnormalx(i,k)*shockh(i,k)*heta(i,j,k)
       y_grid(i,j,k)=wallsy(i,k)+wallnormaly(i,k)*shockh(i,k)*heta(i,j,k)
       z_grid(i,j,k)=wallsz(i,k)+wallnormalz(i,k)*shockh(i,k)*heta(i,j,k)
-      gcl_w(1,i,j,k)=wallnormalx(i,k)*shockv(i,k)*heta(i,j,k)
-      gcl_w(2,i,j,k)=wallnormaly(i,k)*shockv(i,k)*heta(i,j,k)
-      gcl_w(3,i,j,k)=wallnormalz(i,k)*shockv(i,k)*heta(i,j,k)
+      gcl_w(i,j,k,1)=wallnormalx(i,k)*shockv(i,k)*heta(i,j,k)
+      gcl_w(i,j,k,2)=wallnormaly(i,k)*shockv(i,k)*heta(i,j,k)
+      gcl_w(i,j,k,3)=wallnormalz(i,k)*shockv(i,k)*heta(i,j,k)
     enddo
     enddo
     enddo
-    call sf_gcl_geometry(x_grid,y_grid,z_grid,gcl_w(1,:,:,:),gcl_w(2,:,:,:),gcl_w(3,:,:,:), &
-      nx_local,ny_local,nz_local,overlap,gcl_a,gcl_at,gcl_vol,gcl_vt,gcl_b,gcl_dr)
+    call sf_gcl_geometry(x_grid,y_grid,z_grid,gcl_w(:,:,:,1),gcl_w(:,:,:,2),gcl_w(:,:,:,3), nx_local,ny_local, &
+      & nz_local,overlap,gcl_a,gcl_at,gcl_vol,gcl_vt,gcl_b,gcl_dr,publish)
     jaco=1.d0/gcl_vol
     invjacodt=gcl_vt
-    dxdxi=gcl_dr(1,1,:,:,:)
-    dydxi=gcl_dr(2,1,:,:,:)
-    dzdxi=gcl_dr(3,1,:,:,:)
-    dxdeta=gcl_dr(1,2,:,:,:)
-    dydeta=gcl_dr(2,2,:,:,:)
-    dzdeta=gcl_dr(3,2,:,:,:)
-    dxdzeta=gcl_dr(1,3,:,:,:)
-    dydzeta=gcl_dr(2,3,:,:,:)
-    dzdzeta=gcl_dr(3,3,:,:,:)
-    dxidx=jaco*gcl_a(1,1,:,:,:)
-    dxidy=jaco*gcl_a(1,2,:,:,:)
-    dxidz=jaco*gcl_a(1,3,:,:,:)
-    dxidt=jaco*gcl_b(1,:,:,:)
-    detadx=jaco*gcl_a(2,1,:,:,:)
-    detady=jaco*gcl_a(2,2,:,:,:)
-    detadz=jaco*gcl_a(2,3,:,:,:)
-    detadt=jaco*gcl_b(2,:,:,:)
-    dzetadx=jaco*gcl_a(3,1,:,:,:)
-    dzetady=jaco*gcl_a(3,2,:,:,:)
-    dzetadz=jaco*gcl_a(3,3,:,:,:)
-    dzetadt=jaco*gcl_b(3,:,:,:)
+    dxidx=jaco*gcl_a(:,:,:,1,1)
+    dxidy=jaco*gcl_a(:,:,:,1,2)
+    dxidz=jaco*gcl_a(:,:,:,1,3)
+    dxidt=jaco*gcl_b(:,:,:,1)
+    detadx=jaco*gcl_a(:,:,:,2,1)
+    detady=jaco*gcl_a(:,:,:,2,2)
+    detadz=jaco*gcl_a(:,:,:,2,3)
+    detadt=jaco*gcl_b(:,:,:,2)
+    dzetadx=jaco*gcl_a(:,:,:,3,1)
+    dzetady=jaco*gcl_a(:,:,:,3,2)
+    dzetadz=jaco*gcl_a(:,:,:,3,3)
+    dzetadt=jaco*gcl_b(:,:,:,3)
     do k=1-overlap,nz_local+overlap
     do j=1,ny_local
     do i=1-overlap,nx_local+overlap
@@ -509,14 +435,6 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
     enddo
     enddo
     enddo
-    call sf_surf_x(shockhdxi,shockh,nx_local,nz_local,overlap)
-    call sf_halo_surface(shockhdxi,nx_local,nz_local,overlap,-1)
-    call sf_surf_z(shockhdzeta,shockh,nx_local,nz_local,overlap)
-    call sf_halo_surface(shockhdzeta,nx_local,nz_local,overlap,1)
-    call sf_surf_x(shockvdxi,shockv,nx_local,nz_local,overlap)
-    call sf_halo_surface(shockvdxi,nx_local,nz_local,overlap,-1)
-    call sf_surf_z(shockvdzeta,shockv,nx_local,nz_local,overlap)
-    call sf_halo_surface(shockvdzeta,nx_local,nz_local,overlap,1)
     j=ny_local
     do k=1-overlap,nz_local+overlap
     do i=1-overlap,nx_local+overlap
@@ -527,17 +445,17 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
       shockytau(i,k)=wallnormaly(i,k)*shockv(i,k)
       shockztau(i,k)=wallnormalz(i,k)*shockv(i,k)
       shockvn(i,k)=shocknormalx(i,k)*shockxtau(i,k)+shocknormaly(i,k)*shockytau(i,k)+shocknormalz(i,k)*shockztau(i,k)
-      gcl_dot=shocknormalx(i,k)*gcl_at(2,1,i,j,k)+shocknormaly(i,k)*gcl_at(2,2,i,j,k)+shocknormalz(i,k)*gcl_at(2,3,i,j,k)
-      ax_tau(i,k)=jaco(i,j,k)*(gcl_at(2,1,i,j,k)-shocknormalx(i,k)*gcl_dot)/nablaeta(i,j,k)
-      ay_tau(i,k)=jaco(i,j,k)*(gcl_at(2,2,i,j,k)-shocknormaly(i,k)*gcl_dot)/nablaeta(i,j,k)
-      az_tau(i,k)=jaco(i,j,k)*(gcl_at(2,3,i,j,k)-shocknormalz(i,k)*gcl_dot)/nablaeta(i,j,k)
+      gcl_dot=shocknormalx(i,k)*gcl_at(i,j,k,2)+shocknormaly(i,k)*gcl_at(i,j,k,4)+shocknormalz(i,k)*gcl_at(i,j,k,5)
+      ax_tau(i,k)=jaco(i,j,k)*(gcl_at(i,j,k,2)-shocknormalx(i,k)*gcl_dot)/nablaeta(i,j,k)
+      ay_tau(i,k)=jaco(i,j,k)*(gcl_at(i,j,k,4)-shocknormaly(i,k)*gcl_dot)/nablaeta(i,j,k)
+      az_tau(i,k)=jaco(i,j,k)*(gcl_at(i,j,k,5)-shocknormalz(i,k)*gcl_dot)/nablaeta(i,j,k)
     enddo
     enddo
+endif
     call sf_project_given_normal(ucons0,shockv,shocknormalx,shocknormaly,shocknormalz, &
       wallnormalx,wallnormaly,wallnormalz,rho_free,u_free,v_free,w_free,p_free, &
       nx_local,ny_local,nz_local,overlap,gamma,mach_ref,twall,model,px,pxcount,scheme)
     call sf_halo_vector(ucons0,nx_local,ny_local,nz_local,overlap,1)
-    q_boundary=ucons0
     do k=1-overlap, nz_local+overlap
         do j=1,ny_local
             do i=1-overlap, nx_local+overlap
@@ -558,6 +476,7 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
                               &+ v(i,j,k)* dzetady(i,j,k) &
                               &+ w(i,j,k)* dzetadz(i,j,k) + dzetadt(i,j,k)
                 
+if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
                call utoflux_cpg3d1(rho(i,j,k),u(i,j,k),v(i,j,k),w(i,j,k),p(i,j,k),&
                                   &invf(1:5,i,j,k),invg(1:5,i,j,k),invh(1:5,i,j,k),gamma)
 
@@ -593,14 +512,6 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
                                        invh(l,i,j,k) * dzetadz(i,j,k) + &
                                      ucons0(l,i,j,k) * dzetadt(i,j,k))/jaco(i,j,k)
                    
-                   fp(l,i,j,k) = 0.5d0 * (invfhat(l,i,j,k) + sigma_xi   * ucons0(l,i,j,k));
-                   gp(l,i,j,k) = 0.5d0 * (invghat(l,i,j,k) + sigma_eta  * ucons0(l,i,j,k));
-                   hp(l,i,j,k) = 0.5d0 * (invhhat(l,i,j,k) + sigma_zeta * ucons0(l,i,j,k));
-                   
-                   fm(l,i,j,k) = 0.5d0 * (invfhat(l,i,j,k) - sigma_xi   * ucons0(l,i,j,k));
-                   gm(l,i,j,k) = 0.5d0 * (invghat(l,i,j,k) - sigma_eta  * ucons0(l,i,j,k));  
-                   hm(l,i,j,k) = 0.5d0 * (invhhat(l,i,j,k) - sigma_zeta * ucons0(l,i,j,k));
-               
                enddo
             enddo
         enddo
@@ -608,13 +519,11 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
 
     
     
-    call sf_lf_bound(lf_alpha(1),lf_sigma(1,:,:,:),nx_local,ny_local,nz_local,overlap)
-    call sf_lf_bound(lf_alpha(2),lf_sigma(2,:,:,:),nx_local,ny_local,nz_local,overlap)
-    call sf_lf_bound(lf_alpha(3),lf_sigma(3,:,:,:),nx_local,ny_local,nz_local,overlap)
+    call sf_lf_bounds(lf_alpha,lf_sigma,nx_local,ny_local,nz_local,overlap)
     ! Spatially frozen smooth LF bound; constants have identically zero dissipation.
-    do k=1-overlap,nz_local+overlap
+    do k=1,nz_local
     do j=1,ny_local
-    do i=1-overlap,nx_local+overlap
+    do i=1,nx_local
       fp(:,i,j,k)=.5d0*(invfhat(:,i,j,k)+lf_alpha(1)*ucons0(:,i,j,k))
       fm(:,i,j,k)=.5d0*(invfhat(:,i,j,k)-lf_alpha(1)*ucons0(:,i,j,k))
       sigma_eta=lf_alpha(2)*sign(1.d0,jaco(i,j,k))
@@ -626,16 +535,10 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
     enddo
     enddo
     enddo
-    call sf_halo_scalar(u,nx_local,ny_local,nz_local,overlap,1)
-    call sf_halo_scalar(v,nx_local,ny_local,nz_local,overlap,1)
-    call sf_halo_scalar(w,nx_local,ny_local,nz_local,overlap,1)
-    call sf_halo_scalar(t,nx_local,ny_local,nz_local,overlap,1)
-    call sf_halo_vector(fp,nx_local,ny_local,nz_local,overlap,1)
-    call sf_halo_vector(fm,nx_local,ny_local,nz_local,overlap,1)
-    call sf_halo_vector(gp,nx_local,ny_local,nz_local,overlap,-1)
-    call sf_halo_vector(gm,nx_local,ny_local,nz_local,overlap,-1)
-    call sf_halo_vector(hp,nx_local,ny_local,nz_local,overlap,-1)
-    call sf_halo_vector(hm,nx_local,ny_local,nz_local,overlap,-1)
+    call sf_halo_x_vector(fp,nx_local,ny_local,nz_local,overlap,1)
+    call sf_halo_x_vector(fm,nx_local,ny_local,nz_local,overlap,1)
+    call exchange_boundary_z_numvar(hp,faces_only=.true.)
+    call exchange_boundary_z_numvar(hm,faces_only=.true.)
     call sf_up_x(fpdxi,fp,nx_local,ny_local,nz_local,overlap)
     call sf_down_x(fmdxi,fm,nx_local,ny_local,nz_local,overlap)
     
@@ -677,23 +580,11 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
     
     
     
-    call sf_halo_scalar(udxi,nx_local,ny_local,nz_local,overlap,-1)
-    call sf_halo_scalar(udeta,nx_local,ny_local,nz_local,overlap,1)
-    call sf_halo_scalar(udzeta,nx_local,ny_local,nz_local,overlap,1)
-    call sf_halo_scalar(vdxi,nx_local,ny_local,nz_local,overlap,-1)
-    call sf_halo_scalar(vdeta,nx_local,ny_local,nz_local,overlap,1)
-    call sf_halo_scalar(vdzeta,nx_local,ny_local,nz_local,overlap,1)
-    call sf_halo_scalar(wdxi,nx_local,ny_local,nz_local,overlap,-1)
-    call sf_halo_scalar(wdeta,nx_local,ny_local,nz_local,overlap,1)
-    call sf_halo_scalar(wdzeta,nx_local,ny_local,nz_local,overlap,1)
-    call sf_halo_scalar(tdxi,nx_local,ny_local,nz_local,overlap,-1)
-    call sf_halo_scalar(tdeta,nx_local,ny_local,nz_local,overlap,1)
-    call sf_halo_scalar(tdzeta,nx_local,ny_local,nz_local,overlap,1)
     local_temp = (pr_ref * (gamma - 1.d0) * mach_ref * mach_ref);
     
-     do k=1-overlap,nz_local+overlap
+     do k=1,nz_local
         do j=1,ny_local
-            do i=1-overlap,nx_local+overlap
+            do i=1,nx_local
                mu(i,j,k) = (t(i,j,k)**1.5d0)*(1.d0+csthlnd_ref)/(t(i,j,k) + csthlnd_ref);
                mu(i,j,k) =  mu(i,j,k)/re_ref;
                
@@ -799,9 +690,8 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
      enddo
 
       
-    call sf_halo_vector(visfhat,nx_local,ny_local,nz_local,overlap,1)
-    call sf_halo_vector(visghat,nx_local,ny_local,nz_local,overlap,-1)
-    call sf_halo_vector(vishhat,nx_local,ny_local,nz_local,overlap,-1)
+    call sf_halo_x_vector(visfhat,nx_local,ny_local,nz_local,overlap,1)
+    call exchange_boundary_z_numvar(vishhat,faces_only=.true.)
      call sf_center_x(visfhatdxi,visfhat,nx_local,ny_local,nz_local,overlap)
      call sf_center_y(visghatdeta,visghat,nx_local,ny_local,nz_local,overlap)
      call sf_center_z(vishhatdzeta,vishhat,nx_local,ny_local,nz_local,overlap)
@@ -842,27 +732,26 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
     sum_l5_fg = 0.d0;
     sum_l5_fg_f = 0.d0;
 
-    call utocv_cpg1(rho_free(i,j,k),u_free(i,j,k),v_free(i,j,k),w_free(i,j,k),p_free(i,j,k),cv_free(:,i,j,k),gamma)
+    call utocv_cpg1(rho_free(i,j,k),u_free(i,j,k),v_free(i,j,k),w_free(i,j,k),p_free(i,j,k),cv_free(:),gamma)
     call utoflux_cpg3d1(rho_free(i,j,k),u_free(i,j,k),v_free(i,j,k),w_free(i,j,k),p_free(i,j,k),&
-         &fcv_free(:,i,j,k),gcv_free(:,i,j,k),hcv_free(:,i,j,k),gamma)
+         &fcv_free(:),gcv_free(:),hcv_free(:),gamma)
     call utocv_tau1(rho_free(i,j,k),u_free(i,j,k),v_free(i,j,k),w_free(i,j,k),&
-           &rho_pert_tau(i,j,k),u_pert_tau(i,j,k),v_pert_tau(i,j,k),w_pert_tau(i,j,k),p_pert_tau(i,j,k),cv_free_tau(:, &
- & i,j,k),gamma)
+           &rho_pert_tau(i,j,k),u_pert_tau(i,j,k),v_pert_tau(i,j,k),w_pert_tau(i,j,k),p_pert_tau(i,j,k),cv_free_tau(:),gamma)
     call utoflux_tau1(rho_free(i,j,k),u_free(i,j,k),v_free(i,j,k),w_free(i,j,k),p_free(i,j,k),&
            &rho_pert_tau(i,j,k),u_pert_tau(i,j,k),v_pert_tau(i,j,k),w_pert_tau(i,j,k),p_pert_tau(i,j,k),&
-           &fcv_free_tau(:,i,j,k),gcv_free_tau(:,i,j,k),hcv_free_tau(:,i,j,k),gamma)
+           &fcv_free_tau(:),gcv_free_tau(:),hcv_free_tau(:),gamma)
     
     do l = 1,5
-      fg = lam5 * r(l,i,j,k) + ax_tau(i,k) * (invf(l,i,j,k) - fcv_free(l,i,j,k)) &
-                             + ay_tau(i,k) * (invg(l,i,j,k) - gcv_free(l,i,j,k)) &
-                             + az_tau(i,k) * (invh(l,i,j,k) - hcv_free(l,i,j,k));
+      fg = lam5 * r(l,i,j,k) + ax_tau(i,k) * (invf(l,i,j,k) - fcv_free(l)) &
+                             + ay_tau(i,k) * (invg(l,i,j,k) - gcv_free(l)) &
+                             + az_tau(i,k) * (invh(l,i,j,k) - hcv_free(l));
 
-      fgcv_free_tau(l,i,j,k) = (shocknormalx(i,k)* fcv_free_tau(l,i,j,k)) + &
-                             & (shocknormaly(i,k)* gcv_free_tau(l,i,j,k)) + &
-                             & (shocknormalz(i,k)* hcv_free_tau(l,i,j,k));
-      fg_f = fgcv_free_tau(l,i,j,k) - shockvn(i,k) * cv_free_tau(l,i,j,k);
+      fgcv_free_tau(l) = (shocknormalx(i,k)* fcv_free_tau(l)) + &
+                             & (shocknormaly(i,k)* gcv_free_tau(l)) + &
+                             & (shocknormalz(i,k)* hcv_free_tau(l));
+      fg_f = fgcv_free_tau(l) - shockvn(i,k) * cv_free_tau(l);
       
-      sum_l5_u    = sum_l5_u    + l5(l) * (ucons0(l,i,j,k) - cv_free(l,i,j,k));
+      sum_l5_u    = sum_l5_u    + l5(l) * (ucons0(l,i,j,k) - cv_free(l));
       sum_l5_fg   = sum_l5_fg   + l5(l) * fg;     
       sum_l5_fg_f = sum_l5_fg_f + l5(l) * fg_f;
     enddo
@@ -879,52 +768,77 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
   enddo
 
   
-      flow_aux(1,:,:,:)=rho
-    flow_aux(2,:,:,:)=u
-    flow_aux(3,:,:,:)=v
-    flow_aux(4,:,:,:)=w
-    flow_aux(5,:,:,:)=p
-    flow_aux(6,:,:,:)=t
-    flow_aux(7,:,:,:)=cs
-    flow_aux(8,:,:,:)=mu
-    flow_aux(9,:,:,:)=udxi
-    flow_aux(10,:,:,:)=udeta
-    flow_aux(11,:,:,:)=udzeta
-    flow_aux(12,:,:,:)=vdxi
-    flow_aux(13,:,:,:)=vdeta
-    flow_aux(14,:,:,:)=vdzeta
-    flow_aux(15,:,:,:)=wdxi
-    flow_aux(16,:,:,:)=wdeta
-    flow_aux(17,:,:,:)=wdzeta
-    flow_aux(18,:,:,:)=tdxi
-    flow_aux(19,:,:,:)=tdeta
-    flow_aux(20,:,:,:)=tdzeta
-    flow_aux(21,:,:,:)=udx
-    flow_aux(22,:,:,:)=udy
-    flow_aux(23,:,:,:)=udz
-    flow_aux(24,:,:,:)=vdx
-    flow_aux(25,:,:,:)=vdy
-    flow_aux(26,:,:,:)=vdz
-    flow_aux(27,:,:,:)=wdx
-    flow_aux(28,:,:,:)=wdy
-    flow_aux(29,:,:,:)=wdz
-    flow_aux(30,:,:,:)=tdx
-    flow_aux(31,:,:,:)=tdy
-    flow_aux(32,:,:,:)=tdz
-    flow_aux(33:37,:,:,:)=invf
-    flow_aux(38:42,:,:,:)=invg
-    flow_aux(43:47,:,:,:)=invh
-    flow_aux(48:52,:,:,:)=visf
-    flow_aux(53:57,:,:,:)=visg
-    flow_aux(58:62,:,:,:)=vish
-    flow_aux(63,:,:,:)=bigu_xi
-    flow_aux(64,:,:,:)=bigu_eta
-    flow_aux(65,:,:,:)=bigu_zeta
-    call sf_halo_vector(r,nx_local,ny_local,nz_local,overlap,1)
-    call sf_halo_surface(shockac,nx_local,nz_local,overlap,1)
+! Publish the accepted geometry once. RK intermediate stages do not change the global cache.
+if(publish)then
+    accepted_lf_alpha=lf_alpha
+    g_x_grid=x_grid
+    g_y_grid=y_grid
+    g_z_grid=z_grid
+    g_shockytau=shockytau
+    g_shockztau=shockztau
+    g_shockvn=shockvn
+    g_ax_tau=ax_tau
+    g_ay_tau=ay_tau
+    g_az_tau=az_tau
+    g_jaco=jaco
+    g_invjacodt=invjacodt
+    g_dxdxi=gcl_dr(:,:,:,1,1)
+    g_dydxi=gcl_dr(:,:,:,2,1)
+    g_dzdxi=gcl_dr(:,:,:,3,1)
+    g_dxdeta=gcl_dr(:,:,:,1,2)
+    g_dydeta=gcl_dr(:,:,:,2,2)
+    g_dzdeta=gcl_dr(:,:,:,3,2)
+    g_dxdzeta=gcl_dr(:,:,:,1,3)
+    g_dydzeta=gcl_dr(:,:,:,2,3)
+    g_dzdzeta=gcl_dr(:,:,:,3,3)
+    g_dxidx=dxidx
+    g_dxidy=dxidy
+    g_dxidz=dxidz
+    g_dxidt=dxidt
+    g_detadx=detadx
+    g_detady=detady
+    g_detadz=detadz
+    g_detadt=detadt
+    g_dzetadx=dzetadx
+    g_dzetady=dzetady
+    g_dzetadz=dzetadz
+    g_dzetadt=dzetadt
+    g_nablaxi=nablaxi
+    g_nablaeta=nablaeta
+    g_nablazeta=nablazeta
+    g_rho=rho
+    g_u=u
+    g_v=v
+    g_w=w
+    g_p=p
+    g_t=t
+    g_cs=cs
+    g_mu=mu
+    g_bigu_xi=bigu_xi
+    g_bigu_eta=bigu_eta
+    g_bigu_zeta=bigu_zeta
+    if(Select_Kind_Solver==DPLUR_Methods)then
+        g_udx=udx
+        g_udy=udy
+        g_udz=udz
+        g_vdx=vdx
+        g_vdy=vdy
+        g_vdz=vdz
+        g_wdx=wdx
+        g_wdy=wdy
+        g_wdz=wdz
+        g_tdx=tdx
+        g_tdy=tdy
+        g_tdz=tdz
+        g_invf=invf
+        g_invg=invg
+        g_invh=invh
+        g_visf=visf
+        g_visg=visg
+        g_vish=vish
+    endif
+endif
   deallocate(x_grid,y_grid,z_grid)
-    deallocate(shockhdxi,shockhdzeta,shockvdxi,shockvdzeta)
-    deallocate(dxdxi,dxdeta,dxdzeta,dydxi,dydeta,dydzeta,dzdxi,dzdeta,dzdzeta)
     deallocate(jaco,invjacodt,dxidx,dxidy,dxidz,detadx,detady,detadz,dzetadx,dzetady,dzetadz)
     deallocate(nablaxi,nablaeta,nablazeta)
 
@@ -941,9 +855,6 @@ subroutine sf_coupled_primal(ucons_in,shockh_in,shockv_in,rho_free,u_free,v_free
     deallocate(udx,udy,udz,vdx,vdy,vdz,wdx,wdy,wdz,tdx,tdy,tdz,visf,visg,vish,visfhat,visghat,vishhat)
     deallocate(visfhatdxi,visghatdeta,vishhatdzeta,visflux)
     deallocate(l5)
-    deallocate(cv_free,fcv_free,gcv_free,hcv_free)
-    deallocate(cv_free_tau,fcv_free_tau,gcv_free_tau,hcv_free_tau)
-    deallocate(fgcv_free_tau)
   
 end subroutine sf_coupled_primal
 

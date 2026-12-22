@@ -11,35 +11,48 @@ subroutine sf_stage_apply
 end subroutine sf_stage_apply
 
 subroutine sf_stage_core(rhs_only)
+implicit none
+logical,intent(in)::rhs_only
+call sf_stage_cached(rhs_only,.false.,.false.)
+end subroutine sf_stage_core
+
+! Reuse is explicit. Only the first RK stage can read the accepted metrics.
+subroutine sf_stage_cached(rhs_only,geometry_ready,surfaces_ready)
+use SF_CFD_Global,only:dUcons0,ShockAc
+implicit none
+logical,intent(in)::rhs_only,geometry_ready,surfaces_ready
+call sf_stage_into(rhs_only,geometry_ready,surfaces_ready,dUcons0,ShockAc)
+end subroutine sf_stage_cached
+
+! The caller owns the two RHS buffers, including the retained RK slopes.
+subroutine sf_stage_into(rhs_only,geometry_ready,surfaces_ready,rr,aa)
  use SF_Constant,only:overlap,LaxFriSmall
  use SF_CFD_Global
  use MPI_Global,only:npx,npx0
  implicit none
- logical,intent(in)::rhs_only
- real(8)::force(10,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
- real(8)::qin(5,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap),hin(1-overlap:nx_local+overlap, &
- & 1-overlap:nz_local+overlap),vin(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap),rr(5, &
+ logical,intent(in)::rhs_only,geometry_ready,surfaces_ready
+ real(8)::force(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap,10)
+ real(8)::rr(5, &
  & 1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap),aa(1-overlap:nx_local+overlap, &
  & 1-overlap:nz_local+overlap),qb(5,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
  real(8)::normalx(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap),normaly(1-overlap:nx_local+overlap, &
  & 1-overlap:nz_local+overlap),normalz(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap), &
  & xt(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
- real(8)::aux(65,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
- if(.not.rhs_only)call Calculate_Jaco
- qin=ucons0;hin=shockh;vin=shockv
- force=0.d0
- force(1,:,:,:)=rho_inf;force(2,:,:,:)=u_inf;force(3,:,:,:)=v_inf
- force(4,:,:,:)=w_inf;force(5,:,:,:)=p_inf
- if(AnalysisType == Unsteady_NS_Analysis)then
- force(1,:,:,:)=rho_free;force(2,:,:,:)=u_free;force(3,:,:,:)=v_free
- force(4,:,:,:)=w_free;force(5,:,:,:)=p_free
- force(6,:,:,:)=rho_pert_tau;force(7,:,:,:)=u_pert_tau;force(8,:,:,:)=v_pert_tau
- force(9,:,:,:)=w_pert_tau;force(10,:,:,:)=p_pert_tau
+ intent(out)::rr,aa
+ if(AnalysisType/=Unsteady_NS_Analysis)then
+ force(:,ny,:,6:10)=0.d0
+ force(:,ny,:,1)=rho_inf;force(:,ny,:,2)=u_inf;force(:,ny,:,3)=v_inf
+ force(:,ny,:,4)=w_inf;force(:,ny,:,5)=p_inf
+ else
+ force(:,ny,:,1)=rho_free(:,ny,:);force(:,ny,:,2)=u_free(:,ny,:);force(:,ny,:,3)=v_free(:,ny,:)
+ force(:,ny,:,4)=w_free(:,ny,:);force(:,ny,:,5)=p_free(:,ny,:)
+ force(:,ny,:,6)=rho_pert_tau(:,ny,:);force(:,ny,:,7)=u_pert_tau(:,ny,:);force(:,ny,:,8)=v_pert_tau(:,ny,:)
+ force(:,ny,:,9)=w_pert_tau(:,ny,:);force(:,ny,:,10)=p_pert_tau(:,ny,:)
  endif
  call sf_coupled_primal( &
- & qin,hin,vin,force(1,:,:,:),force(2,:,:,:), &
- & force(3,:,:,:),force(4,:,:,:),force(5,:,:,:),force(6,:,:,:),force(7,:,:,:), &
- & force(8,:,:,:),force(9,:,:,:),force(10,:,:,:),nx_local,ny, &
+ & ucons0,shockh,shockv,force(:,:,:,1),force(:,:,:,2), &
+ & force(:,:,:,3),force(:,:,:,4),force(:,:,:,5),force(:,:,:,6),force(:,:,:,7), &
+ & force(:,:,:,8),force(:,:,:,9),force(:,:,:,10),nx_local,ny, &
  & nz_local,overlap,gamma,mach_ref,re_ref, &
  & csthlnd_ref,pr_ref,laxfrismall,wallsx,wallsy, &
  & wallsz,wallsxdxi,wallsydxi,wallszdxi,wallsxdzeta, &
@@ -48,77 +61,33 @@ subroutine sf_stage_core(rhs_only)
  & wallnormalzdzeta,heta,hetadxi,hetadeta,hetadzeta, &
  & ModelType,npx,npx0,Select_Scheme,twall, &
  & rr,aa,normalx,normaly,normalz, &
- & xt,qb,aux)
- dUcons0=rr;shockac=aa
- ! The steady RK stages only consume these two derivatives. The primal
- ! constructs its own geometry and projects q on its own exchanged halos.
+    & xt,qb,.not.rhs_only,geometry_ready,surfaces_ready)
+! The RK stages consume only the two derivatives. Keep their state private.
  if(rhs_only)return
  ucons0=qb
  shocknormalx=normalx;shocknormaly=normaly;shocknormalz=normalz;shockxtau=xt
- rho=aux(1,:,:,:)
- u=aux(2,:,:,:)
- v=aux(3,:,:,:)
- w=aux(4,:,:,:)
- p=aux(5,:,:,:)
- t=aux(6,:,:,:)
- cs=aux(7,:,:,:)
- mu=aux(8,:,:,:)
- udxi=aux(9,:,:,:)
- udeta=aux(10,:,:,:)
- udzeta=aux(11,:,:,:)
- vdxi=aux(12,:,:,:)
- vdeta=aux(13,:,:,:)
- vdzeta=aux(14,:,:,:)
- wdxi=aux(15,:,:,:)
- wdeta=aux(16,:,:,:)
- wdzeta=aux(17,:,:,:)
- tdxi=aux(18,:,:,:)
- tdeta=aux(19,:,:,:)
- tdzeta=aux(20,:,:,:)
- udx=aux(21,:,:,:)
- udy=aux(22,:,:,:)
- udz=aux(23,:,:,:)
- vdx=aux(24,:,:,:)
- vdy=aux(25,:,:,:)
- vdz=aux(26,:,:,:)
- wdx=aux(27,:,:,:)
- wdy=aux(28,:,:,:)
- wdz=aux(29,:,:,:)
- tdx=aux(30,:,:,:)
- tdy=aux(31,:,:,:)
- tdz=aux(32,:,:,:)
- invf=aux(33:37,:,:,:)
- invg=aux(38:42,:,:,:)
- invh=aux(43:47,:,:,:)
- visf=aux(48:52,:,:,:)
- visg=aux(53:57,:,:,:)
- vish=aux(58:62,:,:,:)
- bigu_xi=aux(63,:,:,:)
- bigu_eta=aux(64,:,:,:)
- bigu_zeta=aux(65,:,:,:)
-end subroutine sf_stage_core
+ if(AnalysisType==3)then
+   shocknormalx_steady=shocknormalx;shocknormaly_steady=shocknormaly;shocknormalz_steady=shocknormalz
+   shockxtau_steady=shockxtau
+ endif
+end subroutine sf_stage_into
 
 subroutine sf_project_global
  use SF_Constant,only:overlap,LaxFriSmall
  use SF_CFD_Global
  use MPI_Global,only:npx,npx0
  implicit none
- real(8)::force(10,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
+ real(8)::force(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap,5)
  integer::i,j,k
- force=0.d0
- force(1,:,:,:)=rho_inf;force(2,:,:,:)=u_inf;force(3,:,:,:)=v_inf
- force(4,:,:,:)=w_inf;force(5,:,:,:)=p_inf
+accepted_lf_alpha=0.d0
+ force(:,ny,:,1)=rho_inf;force(:,ny,:,2)=u_inf;force(:,ny,:,3)=v_inf
+ force(:,ny,:,4)=w_inf;force(:,ny,:,5)=p_inf
  if(AnalysisType == Unsteady_NS_Analysis)then
- force(1,:,:,:)=rho_free;force(2,:,:,:)=u_free;force(3,:,:,:)=v_free
- force(4,:,:,:)=w_free;force(5,:,:,:)=p_free
- force(6,:,:,:)=rho_pert_tau;force(7,:,:,:)=u_pert_tau;force(8,:,:,:)=v_pert_tau
- force(9,:,:,:)=w_pert_tau;force(10,:,:,:)=p_pert_tau
+ force(:,ny,:,1)=rho_free(:,ny,:);force(:,ny,:,2)=u_free(:,ny,:);force(:,ny,:,3)=v_free(:,ny,:)
+ force(:,ny,:,4)=w_free(:,ny,:);force(:,ny,:,5)=p_free(:,ny,:)
  endif
- call sf_halo_surface(shockh,nx_local,nz_local,overlap,1)
- call sf_halo_surface(shockv,nx_local,nz_local,overlap,1)
- call sf_halo_vector(ucons0,nx_local,ny,nz_local,overlap,1)
  call sf_project_given_normal(ucons0,shockv,shocknormalx,shocknormaly,shocknormalz, &
-   wallnormalx,wallnormaly,wallnormalz,force(1,:,:,:),force(2,:,:,:),force(3,:,:,:),force(4,:,:,:),force(5,:,:,:), &
+   wallnormalx,wallnormaly,wallnormalz,force(:,:,:,1),force(:,:,:,2),force(:,:,:,3),force(:,:,:,4),force(:,:,:,5), &
    nx_local,ny,nz_local,overlap,gamma,mach_ref,twall,ModelType,npx,npx0,Select_Scheme)
  call sf_halo_vector(ucons0,nx_local,ny,nz_local,overlap,1)
  do k=1-overlap,nz_local+overlap
@@ -129,6 +98,7 @@ subroutine sf_project_global
  w(i,j,k)=ucons0(4,i,j,k)/rho(i,j,k)
  p(i,j,k)=(gamma-1.d0)*(ucons0(5,i,j,k)-.5d0*rho(i,j,k)*(u(i,j,k)**2+v(i,j,k)**2+w(i,j,k)**2))
  t(i,j,k)=gamma*mach_ref**2*p(i,j,k)/rho(i,j,k)
+ mu(i,j,k)=t(i,j,k)**1.5d0*(1.d0+csthlnd_ref)/(t(i,j,k)+csthlnd_ref)/re_ref
  cs(i,j,k)=sqrt(gamma*p(i,j,k)/rho(i,j,k))
  bigu_xi(i,j,k)=u(i,j,k)*dxidx(i,j,k)+v(i,j,k)*dxidy(i,j,k)+w(i,j,k)*dxidz(i,j,k)+dxidt(i,j,k)
  bigu_eta(i,j,k)=u(i,j,k)*detadx(i,j,k)+v(i,j,k)*detady(i,j,k)+w(i,j,k)*detadz(i,j,k)+detadt(i,j,k)
@@ -155,30 +125,27 @@ subroutine sf_tangent_stage(qind,hind,vind,rr,rrd,aa,aad,normalxd,normalyd,norma
  real(8),intent(out)::normalzd(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
  real(8),intent(out)::xtd(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
  real(8),intent(out)::qbd(5,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
- real(8)::force(10,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
- real(8)::forced(10,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
- real(8)::qin(5,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap),hin(1-overlap:nx_local+overlap, &
- & 1-overlap:nz_local+overlap),vin(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap),qb(5, &
+ real(8)::force(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap,10)
+ real(8)::forced(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap,10)
+real(8)::qb(5, &
  & 1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
  real(8)::normalx(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap),normaly(1-overlap:nx_local+overlap, &
  & 1-overlap:nz_local+overlap),normalz(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap), &
  & xt(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
- real(8)::aux(65,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
- qin=ucons0_steady;hin=shockh_steady;vin=shockv_steady
- force=0.d0;forced=0.d0
- force(1,:,:,:)=rho_inf;force(2,:,:,:)=u_inf;force(3,:,:,:)=v_inf
- force(4,:,:,:)=w_inf;force(5,:,:,:)=p_inf
- forced(1,:,:,:)=rho_free-rho_inf;forced(2,:,:,:)=u_free-u_inf;forced(3,:,:,:)=v_free-v_inf
- forced(4,:,:,:)=w_free-w_inf;forced(5,:,:,:)=p_free-p_inf
- forced(6,:,:,:)=rho_pert_tau;forced(7,:,:,:)=u_pert_tau;forced(8,:,:,:)=v_pert_tau
- forced(9,:,:,:)=w_pert_tau;forced(10,:,:,:)=p_pert_tau
+ force(:,ny,:,:)=0.d0;forced(:,ny,:,:)=0.d0
+ force(:,ny,:,1)=rho_inf;force(:,ny,:,2)=u_inf;force(:,ny,:,3)=v_inf
+ force(:,ny,:,4)=w_inf;force(:,ny,:,5)=p_inf
+ forced(:,ny,:,1)=rho_free(:,ny,:)-rho_inf;forced(:,ny,:,2)=u_free(:,ny,:)-u_inf;forced(:,ny,:,3)=v_free(:,ny,:)-v_inf
+ forced(:,ny,:,4)=w_free(:,ny,:)-w_inf;forced(:,ny,:,5)=p_free(:,ny,:)-p_inf
+ forced(:,ny,:,6)=rho_pert_tau(:,ny,:);forced(:,ny,:,7)=u_pert_tau(:,ny,:);forced(:,ny,:,8)=v_pert_tau(:,ny,:)
+ forced(:,ny,:,9)=w_pert_tau(:,ny,:);forced(:,ny,:,10)=p_pert_tau(:,ny,:)
  call sf_coupled_primal_d( &
- & qin,qind,hin,hind,vin, &
- & vind,force(1,:,:,:),forced(1,:,:,:),force(2,:,:,:),forced(2,:,:,:), &
- & force(3,:,:,:),forced(3,:,:,:),force(4,:,:,:),forced(4,:,:,:),force(5,:,:,:), &
- & forced(5,:,:,:),force(6,:,:,:),forced(6,:,:,:),force(7,:,:,:),forced(7,:,:,:), &
- & force(8,:,:,:),forced(8,:,:,:),force(9,:,:,:),forced(9,:,:,:),force(10,:,:,:), &
- & forced(10,:,:,:),nx_local,ny,nz_local,overlap, &
+    & ucons0_steady,qind,shockh_steady,hind,shockv_steady, &
+ & vind,force(:,:,:,1),forced(:,:,:,1),force(:,:,:,2),forced(:,:,:,2), &
+ & force(:,:,:,3),forced(:,:,:,3),force(:,:,:,4),forced(:,:,:,4),force(:,:,:,5), &
+ & forced(:,:,:,5),force(:,:,:,6),forced(:,:,:,6),force(:,:,:,7),forced(:,:,:,7), &
+ & force(:,:,:,8),forced(:,:,:,8),force(:,:,:,9),forced(:,:,:,9),force(:,:,:,10), &
+ & forced(:,:,:,10),nx_local,ny,nz_local,overlap, &
  & gamma,mach_ref,re_ref,csthlnd_ref,pr_ref, &
  & laxfrismall,wallsx,wallsy,wallsz,wallsxdxi, &
  & wallsydxi,wallszdxi,wallsxdzeta,wallsydzeta,wallszdzeta, &
@@ -188,7 +155,10 @@ subroutine sf_tangent_stage(qind,hind,vind,rr,rrd,aa,aad,normalxd,normalyd,norma
  & npx0,Select_Scheme,twall,rr,rrd, &
  & aa,aad,normalx,normalxd,normaly, &
  & normalyd,normalz,normalzd,xt,xtd, &
- & qb,qbd,aux)
+ & qb,qbd)
+! Only the LNS adapter needs a complete derivative field on the halos.
+call sf_halo_vector_d(rr,rrd,nx_local,ny,nz_local,overlap,1)
+call sf_halo_surface_d(aa,aad,nx_local,nz_local,overlap,1)
 end subroutine sf_tangent_stage
 
 ! Frozen steady-state AD action for the implicit Krylov operator.
@@ -209,26 +179,23 @@ subroutine sf_implicit_tangent(qind,hind,vind,rrd,aad)
  real(8)::normalzd(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
  real(8)::xtd(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
  real(8)::qbd(5,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
- real(8)::force(10,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
- real(8)::forced(10,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
- real(8)::qin(5,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap),hin(1-overlap:nx_local+overlap, &
- & 1-overlap:nz_local+overlap),vin(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap),qb(5, &
+ real(8)::force(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap,10)
+ real(8)::forced(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap,10)
+real(8)::qb(5, &
  & 1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
  real(8)::normalx(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap),normaly(1-overlap:nx_local+overlap, &
  & 1-overlap:nz_local+overlap),normalz(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap), &
  & xt(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
- real(8)::aux(65,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
- qin=uconsOld;hin=shockh_old;vin=shockv_old
- force=0.d0;forced=0.d0
- force(1,:,:,:)=rho_inf;force(2,:,:,:)=u_inf;force(3,:,:,:)=v_inf
- force(4,:,:,:)=w_inf;force(5,:,:,:)=p_inf
+ force(:,ny,:,:)=0.d0;forced(:,ny,:,:)=0.d0
+ force(:,ny,:,1)=rho_inf;force(:,ny,:,2)=u_inf;force(:,ny,:,3)=v_inf
+ force(:,ny,:,4)=w_inf;force(:,ny,:,5)=p_inf
  call sf_coupled_primal_d( &
- & qin,qind,hin,hind,vin, &
- & vind,force(1,:,:,:),forced(1,:,:,:),force(2,:,:,:),forced(2,:,:,:), &
- & force(3,:,:,:),forced(3,:,:,:),force(4,:,:,:),forced(4,:,:,:),force(5,:,:,:), &
- & forced(5,:,:,:),force(6,:,:,:),forced(6,:,:,:),force(7,:,:,:),forced(7,:,:,:), &
- & force(8,:,:,:),forced(8,:,:,:),force(9,:,:,:),forced(9,:,:,:),force(10,:,:,:), &
- & forced(10,:,:,:),nx_local,ny,nz_local,overlap, &
+    & uconsOld,qind,shockh_old,hind,shockv_old, &
+ & vind,force(:,:,:,1),forced(:,:,:,1),force(:,:,:,2),forced(:,:,:,2), &
+ & force(:,:,:,3),forced(:,:,:,3),force(:,:,:,4),forced(:,:,:,4),force(:,:,:,5), &
+ & forced(:,:,:,5),force(:,:,:,6),forced(:,:,:,6),force(:,:,:,7),forced(:,:,:,7), &
+ & force(:,:,:,8),forced(:,:,:,8),force(:,:,:,9),forced(:,:,:,9),force(:,:,:,10), &
+ & forced(:,:,:,10),nx_local,ny,nz_local,overlap, &
  & gamma,mach_ref,re_ref,csthlnd_ref,pr_ref, &
  & laxfrismall,wallsx,wallsy,wallsz,wallsxdxi, &
  & wallsydxi,wallszdxi,wallsxdzeta,wallsydzeta,wallszdzeta, &
@@ -238,5 +205,5 @@ subroutine sf_implicit_tangent(qind,hind,vind,rrd,aad)
  & npx0,Select_Scheme,twall,rr,rrd, &
  & aa,aad,normalx,normalxd,normaly, &
  & normalyd,normalz,normalzd,xt,xtd, &
- & qb,qbd,aux)
+ & qb,qbd)
 end subroutine sf_implicit_tangent

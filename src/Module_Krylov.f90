@@ -17,13 +17,9 @@ module Krylov_SubSpace
    end subroutine
  end interface
  contains
- logical function independent_flow_row(i,j) result(active)
- use MPI_Global,only:npx,npx0
- integer,intent(in)::i,j
- active=j>1.and.j<ny
- if(ModelType==1.and.Select_Scheme==1.and.npx==0.and.i==1)active=.false.
- if(Select_Scheme==1.and.npx==npx0-1.and.i==nx_local)active=.false.
- end function independent_flow_row
+ ! Pack only independent flow corrections in (variable,i,j,k) order.
+ ! Projected rows have zero RHS and an uncoupled identity block, so the
+ ! zero-start Krylov iteration never needs a basis component there.
 
  function norm_vec(x) result(value)
  real(rk),intent(in)::x(:)
@@ -39,14 +35,6 @@ module Krylov_SubSpace
  value=global_scale*sqrt(global_sum)
  end function
 
- function dot_prod(x,y) result(value)
- real(rk),intent(in)::x(:),y(:)
- real(rk)::value,local_sum
- integer::ier
- local_sum=sum(x*y)
- call MPI_Allreduce(local_sum,value,1,MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ier)
- end function
-
  subroutine gmres(n,b,x,m,tol,mrn,verbose,action,status)
  integer,intent(in)::n,m,mrn,verbose
  real(rk),intent(in)::b(n),tol
@@ -54,7 +42,8 @@ module Krylov_SubSpace
  procedure(matvec_interface),optional::action
  integer,intent(out),optional::status
  real(rk)::q(n,m+1),h(m+1,m),cs(m),sn(m),g(m+1),y(m),r(n),w(n)
- real(rk)::bn,rn,hn,wn,coeff,t0,t1,den,target
+ real(rk)::bn,rn,hn,wn,t0,t1,den,target,local_proj(m+1),proj(m+1)
+ real(rk)::wscale,global_scale
  integer::restart,k,j,pass,k_used,ier,rank,ist
  logical::happy
  x=0.d0;ist=1;last_linear_iterations=0;last_linear_residual=huge(1.d0)
@@ -72,12 +61,23 @@ module Krylov_SubSpace
        h=0.d0;g=0.d0;cs=0.d0;sn=0.d0
        q(:,1)=r/rn;g(1)=rn;k_used=0
        do k=1,m
-           call apply(q(:,k),w)
-         wn=norm_vec(w)
+         call apply(q(:,k),w)
+         ! Combine the scaled norm sum with the first CGS projection.
+         wscale=maxval(abs(w))
+         if(.not.all(ieee_is_finite(w)))wscale=huge(1.d0)
+         call MPI_Allreduce(wscale,global_scale,1,MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ier)
+         local_proj(k+1)=0.d0
+         if(global_scale>0.d0)local_proj(k+1)=sum((w/global_scale)**2)
+         ! CGS2: one collective per pass, retaining reorthogonalization.
          do pass=1,2
            do j=1,k
-             coeff=dot_prod(q(:,j),w)
-             h(j,k)=h(j,k)+coeff;w=w-coeff*q(:,j)
+             local_proj(j)=sum(q(:,j)*w)
+           enddo
+           call MPI_Allreduce(local_proj,proj,merge(k+1,k,pass==1),MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ier)
+           if(pass==1)wn=global_scale*sqrt(proj(k+1))
+           do j=1,k
+             h(j,k)=h(j,k)+proj(j)
+             w=w-proj(j)*q(:,j)
            enddo
          enddo
          hn=norm_vec(w);h(k+1,k)=hn
@@ -114,9 +114,11 @@ module Krylov_SubSpace
  endif
  last_linear_status=ist
  if(present(status))status=ist
- call MPI_Comm_rank(MPI_COMM_WORLD,rank,ier)
- if(verbose/=0.and.rank==0)write(*,'(a,i0,a,es14.6,a,i0)') &
+ if(verbose/=0)then
+   call MPI_Comm_rank(MPI_COMM_WORLD,rank,ier)
+   if(rank==0)write(*,'(a,i0,a,es14.6,a,i0)') &
    'GMRES iterations=',last_linear_iterations,' true relative residual=',last_linear_residual,' status=',ist
+ endif
  contains
  subroutine apply(v,av)
  real(rk),intent(in)::v(n)
@@ -138,12 +140,12 @@ module Krylov_SubSpace
    1-overlap:nz_local+overlap),rd(5,1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
  real(rk)::ad(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
  integer::i,j,k,l,idx,ier
- if(n/=nx_local*nz_local*(5*(ny-1)+2).or.dt0<=0.d0)call MPI_Abort(MPI_COMM_WORLD,91,ier)
+ if(n/=Nsize.or.dt0<=0.d0)call MPI_Abort(MPI_COMM_WORLD,91,ier)
  qd=0.d0;hd=0.d0;vd=0.d0;idx=0
  do k=1,nz_local
- do j=1,ny-1
- do i=1,nx_local
- do l=1,5
+ do j=2,ny-1
+ do i=krylov_i_first,krylov_i_last
+ do l=1,NumVar
    idx=idx+1;qd(l,i,j,k)=v_in(idx)
  enddo
  enddo
@@ -159,13 +161,10 @@ module Krylov_SubSpace
  call sf_implicit_tangent(qd,hd,vd,rd,ad)
  idx=0
  do k=1,nz_local
- do j=1,ny-1
- do i=1,nx_local
- do l=1,5
-   idx=idx+1;v_out(idx)=v_in(idx)/dt0
-   ! Algebraic wall/extrapolation rows have no evolution equation. Keep an
-   ! uncoupled identity row for their unused correction variables.
-   if(independent_flow_row(i,j))v_out(idx)=v_out(idx)-rd(l,i,j,k)
+ do j=2,ny-1
+ do i=krylov_i_first,krylov_i_last
+ do l=1,NumVar
+   idx=idx+1;v_out(idx)=v_in(idx)/dt0-rd(l,i,j,k)
  enddo
  enddo
  enddo
@@ -184,11 +183,10 @@ module Krylov_SubSpace
  integer::i,j,k,l,idx
  idx=0
  do k=1,nz_local
- do j=1,ny-1
- do i=1,nx_local
- do l=1,5
-   idx=idx+1;b(idx)=0.d0
-   if(independent_flow_row(i,j))b(idx)=dUcons0(l,i,j,k)
+ do j=2,ny-1
+ do i=krylov_i_first,krylov_i_last
+ do l=1,NumVar
+   idx=idx+1;b(idx)=dUcons0(l,i,j,k)
  enddo
  enddo
  enddo
@@ -202,15 +200,26 @@ module Krylov_SubSpace
  end subroutine
 
 
- subroutine GMRES_iteration(status)
+ subroutine GMRES_iteration(status,reuse_flux)
+ logical,optional,intent(in)::reuse_flux
+ logical::ready
  integer,intent(out),optional::status
  integer::i,j,k,l,idx,ist,ier,rank
  integer::log_linear
-   call Calculate_Flux
+ ! Reuse only the nonlinear residual at an unchanged accepted state.
+ ! Every Arnoldi action and true-residual check still evaluates its own Jv.
+ ready=.false.
+ if(present(reuse_flux))ready=reuse_flux
+ if(.not.ready)call Calculate_Flux
  UconsOld=Ucons0;ShockH_old=ShockH;ShockV_old=ShockV
  call FormRHS(Nsize,RHS_Krylov)
- log_linear=merge(1,0,Iteration<=2.or.mod(Iteration,max(1,StepsOutputScreen))==0)
+ log_linear=0
+ if(Steady_Run_Mode==0)log_linear=merge(1,0,Iteration<=2.or.mod(Iteration,max(1,StepsOutputScreen))==0)
+ lf_linear_ready=.false.
+ lf_linearizing=.true.
    call gmres(Nsize,RHS_Krylov,DeltaSolu,GMRES_Dimension,InnerGmresTol,GMRES_Restarts,log_linear,status=ist)
+ lf_linearizing=.false.
+ lf_linear_ready=.false.
  if(present(status))status=ist
  if(ist/=0)then
    if(present(status))return
@@ -220,9 +229,9 @@ module Krylov_SubSpace
  endif
  dUcons=0.d0;dShockH=0.d0;dShockV=0.d0;idx=0
  do k=1,nz_local
- do j=1,ny-1
- do i=1,nx_local
- do l=1,5
+ do j=2,ny-1
+ do i=krylov_i_first,krylov_i_last
+ do l=1,NumVar
    idx=idx+1;dUcons(l,i,j,k)=DeltaSolu(idx)
  enddo
  enddo

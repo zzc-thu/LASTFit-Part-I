@@ -1,4 +1,5 @@
 subroutine Initial_Grid
+  use SF_CFD_Global,only:Steady_Run_Mode
   use SF_Constant,  only: ik,rk,pi,overLAP
   use SF_CFD_Global,only: Nx,nx_local,Ny,Nz,nz_local,Gamma,&
                           xim,ximax,sigma_y,yim,ymax,R_head,LModel,Nx_head,theta_p_rad,&
@@ -281,14 +282,10 @@ subroutine Initial_Grid
   call Parallel_Exchange(Y_grid)
   ! Z_grid already contains the affine coordinate ghosts; do not wrap them.
   
-  if(MyId == 0) then
-   write(*,*)"Output the initial grid" 
-  endif
-
-  call output_initial_grid
-
-  if(MyId == 0) then
-   write(*,*)"Output the initial grid finished" 
+  if(Steady_Run_Mode==0)then
+    if(MyId==0)write(*,*)"Output the initial grid"
+    call output_initial_grid
+    if(MyId==0)write(*,*)"Output the initial grid finished"
   endif
 
   ! Here we need to calculate some derivatives 

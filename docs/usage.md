@@ -19,6 +19,55 @@ Omit Select_Kind_Precon_Solver or set it to 0. Nonzero values are rejected.
 DPLUR on a polar grid requires even Nz for the opposite azimuth mapping.
 Rebuild in a fresh build directory when switching versions.
 
+## Time stepping and diagnostics
+
+For steady runs, use `IF_FixedDeltaTime=0` for the CFL schedule or `1` for a
+positive finite `FixedDeltaTime` with any of the three methods. DPLUR still
+updates its spectral radii and implicit diagonal at each step. Mode `2`
+is restricted to steady RK4 with `ModelType=1` and caps the local column
+step at twice the global step.
+
+The steady stopping test checks the maximum absolute increment of all five
+interior flow components and shock height and velocity against `Converge_Tol`.
+A candidate must also have maximum absolute nondimensional RHS at most
+`sqrt(spacing(1.0_rk))` on independent flow equations and shock variables.
+The four screen diagnostics remain increment averages or RMS values.
+GMRES uses two passes of classical Gram-Schmidt with batched inner products
+and checks the true relative linear residual after each restart cycle.
+
+For synchronized step timings, export `LASTFIT_SYNC_TIMING=1` before starting
+MPI. This enables a barrier and timing-file flush every step. By default
+intermediate times are local to rank zero, with a final synchronization.
+Use a fresh directory for each repetition. Compare equal grids, step ranges,
+output frequencies and solver settings with the same timing mode.
+
+## Quiet steady cylinder runs
+
+For a steady round cylinder with a homogeneous span and `Nx_head=Nx`, set
+`Steady_Run_Mode` in `&InitialSettings`. The default 0 keeps normal output.
+Use a fresh directory for each measurement. Modes 1 and 2 suppress field
+files, checkpoints, the step clock and diagnostic histories. They still
+report startup information and fatal solver errors on the console.
+
+* Mode 1 requires `TotalTimeSteps=20` and always runs 20 successful updates.
+  It skips the outer stopping test. Barriers delimit steps 0, 10 and 20
+  after initialization. The single line in `timing.txt` contains 20 and the
+  maximum rank elapsed seconds for 0-20 and 10-20, respectively.
+* Mode 2 keeps both steady stopping tests. The single line in
+  `convergence.txt` contains `CONVERGED` or `STEP_LIMIT`, completed steps
+  and maximum rank seconds. The step limit is a safety cap.
+* Both modes check the final physical state outside the timed section.
+  GMRES always keeps its internal true-residual acceptance test.
+
+With `IF_Continue_Calculate=1`, optional `Cylinder_Plane=.true.` selects
+a span-independent `plane.bin` instead of rank restart files. Use the same
+geometry and stretching as the input plane. This little-endian stream
+contains two 32-bit integers (Nx, Ny), then binary64 arrays in Fortran
+order for the five conserved components (5,Nx,Ny), shock height (Nx)
+and shock velocity (Nx). Each rank selects its global streamwise range
+and expands the plane across its local span before the clock starts.
+The default is `.false.`.
+
 ## Running an isolated case
 
 Set `run_dir` to a fresh directory. Prepare a compatible Config.cfg and the
@@ -37,6 +86,12 @@ mpirun -np "${ranks:?}" "$solver"
 - Steady continuation (`IF_Continue_Calculate=1`) reads RESU_STEADY and can fall back to RESU if the first flow file is missing.
 - A new unsteady run reads the steady field from RESU_STEADY. Continuation requires RESU/restart_meta.dat and matching rank files.
 - LNS uses the steady base flow in RESU_STEADY. LNS continuation requires LNSResults/restart_meta.dat and matching rank files.
+
+Variable-step unsteady RK4 stores accumulated solver time in version 3
+of the metadata. A positive-step checkpoint without this time cannot be
+resumed in variable-step mode. Fixed-step and phase-locked runs retain
+their original metadata versions. Unsteady forcing accepts `Pert_Type=1..4`
+and uses the stage time and stage shock state.
 
 Keep the mesh and rank decomposition consistent with the checkpoint.
 For archived example commands, use the historical src build and guide at commit 76919fe as described in the [README](../README.md).
