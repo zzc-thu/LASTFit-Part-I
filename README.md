@@ -1,5 +1,9 @@
 # LASTFit Part I
 
+**Current solver** - Build the [maintained Part1 source](Part1/README.md) with `cd Part1 && make`. The steady methods are RK4 (1), DPLUR (2) and unpreconditioned GMRES (3).
+
+The root build, examples and instructions below are retained for reproducing the earlier release.
+
 ```text
  _        _    ____ _____ _____ _ _
 | |      / \  / ___|_   _|  ___(_) |_
