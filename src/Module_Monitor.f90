@@ -173,7 +173,7 @@ Module Monitor
    end subroutine write_transient_timing
    
    subroutine Output_Calculate_MinMaxAveResiduals
-     use SF_CFD_Global,only: nx_local,Ny,nz_local,AVE_RES_Rho,AVE_RES_RhoE
+     use SF_CFD_Global,only: Nx,Nz,nx_local,Ny,nz_local,AVE_RES_Rho,AVE_RES_RhoE
      implicit none
      real( kind = rk )::ResidualRho, MaxRhoResidualLCL, MinRhoResidualLCL, AveRhoResidualLCL
      real( kind = rk )::ResidualRhoE,MaxRhoEResidualLCL,MinRhoEResidualLCL,AveRhoEResidualLCL
@@ -185,8 +185,8 @@ Module Monitor
      ! 即计算对应的（1：nx_local，2:Ny-1，1:nz_local）的变量的残差
      ! Calculate the Max and Min Residuals of the present process     
      ! ==========================================================
-     temp_NumPoints = REAL(nz_local*nx_local*(Ny-2_ik),rk)
-     temp_NumPointsSurf = REAL(nz_local*nx_local,rk)
+     temp_NumPoints = REAL(Nx,rk)*REAL(Nz,rk)*REAL(Ny-2_ik,rk)
+     temp_NumPointsSurf = REAL(Nx,rk)*REAL(Nz,rk)
 
      ResidualRho = 0.0_rk;
      iVar = 1_ik;
@@ -199,7 +199,7 @@ Module Monitor
      enddo
      MaxRhoResidualLCL = MAXVAL(dUcons(iVar,1:nx_local,2:Ny-1,1:nz_local));
      MinRhoResidualLCL = MINVAL(dUcons(iVar,1:nx_local,2:Ny-1,1:nz_local));
-     AveRhoResidualLCL = (ResidualRho/temp_NumPoints)/REAL(NumProcess,rk);
+     AveRhoResidualLCL = ResidualRho
      ! ==========================================================
      ! ==========================================================
      ResidualRhoE = 0.0_rk;
@@ -213,7 +213,7 @@ Module Monitor
      enddo
      MaxRhoEResidualLCL = MAXVAL(dUcons(iVar,1:nx_local,2:Ny-1,1:nz_local));
      MinRhoEResidualLCL = MINVAL(dUcons(iVar,1:nx_local,2:Ny-1,1:nz_local));
-     AveRhoeResidualLCL = (ResidualRhoE/temp_NumPoints)/REAL(NumProcess,rk);
+     AveRhoEResidualLCL = ResidualRhoE
      ! ==========================================================
      ResidualShockH = 0.0_rk;
      do kc = 1, nz_local
@@ -223,7 +223,7 @@ Module Monitor
      enddo
      MaxShockHResidualLCL = MAXVAL(dShockH(1:nx_local,1:nz_local));
      MinShockHResidualLCL = MINVAL(dShockH(1:nx_local,1:nz_local));
-     AveShockHResidualLCL = SQRT(ResidualShockH/temp_NumPointsSurf)/REAL(NumProcess,rk);
+     AveShockHResidualLCL = ResidualShockH
      ! ==========================================================
      ResidualShockV = 0.0_rk;
      do kc = 1, nz_local
@@ -233,7 +233,7 @@ Module Monitor
      enddo
      MaxShockVResidualLCL = MAXVAL(dShockV(1:nx_local,1:nz_local));
      MinShockVResidualLCL = MINVAL(dShockV(1:nx_local,1:nz_local));
-     AveShockVResidualLCL = SQRT(ResidualShockV/temp_NumPointsSurf)/REAL(NumProcess,rk);
+     AveShockVResidualLCL = ResidualShockV
      
      call MPI_Barrier(MPI_COMM_WORLD,ierr);
      
@@ -241,20 +241,24 @@ Module Monitor
      call MPI_Allreduce(MaxRhoResidualLCL, MaxRhoResidual, 1_ik,MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ierr);
      call MPI_Allreduce(MinRhoResidualLCL, MinRhoResidual, 1_ik,MPI_DOUBLE_PRECISION,MPI_MIN,MPI_COMM_WORLD,ierr);
      call MPI_Allreduce(AveRhoResidualLCL, AveRhoResidual, 1_ik,MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ierr);
+     AveRhoResidual = AveRhoResidual/temp_NumPoints
      AVE_RES_Rho = AveRhoResidual;
      
      call MPI_Allreduce(MaxRhoEResidualLCL,MaxRhoEResidual,1_ik,MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ierr);
      call MPI_Allreduce(MinRhoEResidualLCL,MinRhoEResidual,1_ik,MPI_DOUBLE_PRECISION,MPI_MIN,MPI_COMM_WORLD,ierr);
      call MPI_Allreduce(AveRhoEResidualLCL,AveRhoEResidual,1_ik,MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ierr);
+     AveRhoEResidual = AveRhoEResidual/temp_NumPoints
      AVE_RES_RhoE = AveRhoEResidual;
      
      call MPI_Allreduce(MaxShockHResidualLCL,MaxShockHResidual,1_ik,MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ierr);
      call MPI_Allreduce(MinShockHResidualLCL,MinShockHResidual,1_ik,MPI_DOUBLE_PRECISION,MPI_MIN,MPI_COMM_WORLD,ierr);
      call MPI_Allreduce(AveShockHResidualLCL,AveShockHResidual,1_ik,MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ierr);
+     AveShockHResidual = SQRT(AveShockHResidual/temp_NumPointsSurf)
      
      call MPI_Allreduce(MaxShockVResidualLCL,MaxShcokVResidual,1_ik,MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ierr);
      call MPI_Allreduce(MinShockVResidualLCL,MinShockVResidual,1_ik,MPI_DOUBLE_PRECISION,MPI_MIN,MPI_COMM_WORLD,ierr);
      call MPI_Allreduce(AveShockVResidualLCL,AveShockVResidual,1_ik,MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ierr);
+     AveShockVResidual = SQRT(AveShockVResidual/temp_NumPointsSurf)
      
    end subroutine
     
