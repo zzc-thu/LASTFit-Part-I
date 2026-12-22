@@ -470,6 +470,8 @@ SUBROUTINE Initilize_SFSolver
   nz_min = 1 - overLap
   nz_max = nz_local + overLap
   nz_total_max = Nz + overLap
+  ! Steady homogeneous-span grids never enter the polar gather. Keep empty descriptors for cleanup.
+  if (ModelType == 1 .and. AnalysisType == Steady_NS_Analysis) nz_total_max = nz_min - 1
 
   Nsize = nx_local * (Ny - 1) * nz_local * NumVar             ! 除开激波边界外的变量个数
   Nsize = Nsize + nx_local * nz_local             ! 激波高度的变量个数
