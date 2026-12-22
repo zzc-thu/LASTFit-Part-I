@@ -519,6 +519,7 @@ SUBROUTINE Parallel_Exchange_Surface(f)
 
 END SUBROUTINE Parallel_Exchange_Surface
 
+! Blocking Sendrecv completes each halo transfer locally. No global barrier is needed.
 SUBROUTINE exchange_boundary_x_surface(f)
   use SF_CFD_Global, only:nx_local,nz_local
   implicit none
@@ -558,7 +559,6 @@ SUBROUTINE exchange_boundary_x_surface(f)
     enddo
    endif
   
-  CALL MPI_BARRIER(MPI_COMM_WORLD,ierr)
 END SUBROUTINE exchange_boundary_x_surface
 
 SUBROUTINE exchange_boundary_z_surface(f)
@@ -600,7 +600,6 @@ SUBROUTINE exchange_boundary_z_surface(f)
     enddo
    endif
   
-  CALL MPI_BARRIER(MPI_COMM_WORLD,ierr)
 END SUBROUTINE exchange_boundary_z_surface
 
 ! mpi message send and recv, using user defined data type
@@ -650,7 +649,6 @@ SUBROUTINE exchange_boundary_x(f)
     enddo
    endif
   
-  CALL MPI_BARRIER(MPI_COMM_WORLD,ierr)
 end subroutine exchange_boundary_x
 
 subroutine exchange_boundary_z(f)
@@ -709,7 +707,6 @@ subroutine exchange_boundary_z(f)
     enddo
   endif
 
-  CALL MPI_BARRIER(MPI_COMM_WORLD,ierr)                  
 end subroutine exchange_boundary_z
 
 SUBROUTINE exchange_boundary_x_interp(f)
@@ -757,7 +754,6 @@ SUBROUTINE exchange_boundary_x_interp(f)
     enddo
    endif
   
-  CALL MPI_BARRIER(MPI_COMM_WORLD,ierr)
 end subroutine exchange_boundary_x_interp
 
 subroutine exchange_boundary_z_interp(f)
@@ -816,7 +812,6 @@ subroutine exchange_boundary_z_interp(f)
     enddo
   endif
 
-  CALL MPI_BARRIER(MPI_COMM_WORLD,ierr)                  
 end subroutine exchange_boundary_z_interp
 
 
