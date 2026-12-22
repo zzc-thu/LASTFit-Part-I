@@ -1,13 +1,16 @@
 subroutine Singular_Initial_Fields
+  use SF_Constant, only: Unsteady_NS_Analysis
+  use SF_CFD_Global, only: AnalysisType,Iteration_start
   ! This subroutine form the initial grids used for cone or cone like geometry
   ! Ths singular axis is located along the xi=0 line(plane)
 
   ! Module dependencies
+  use SF_CFD_Global, only: flow_restart_directory,starts_unsteady_from_steady,Phase_Locked
   use SF_Constant,   only: ik,rk,NumVar,FilesForContinue,pi
   use SF_CFD_Global, only: IF_Continue_Calculate,nx_local,nz_local,&
                            Ny,Sxi_Surface,TWall,Re_Ref,CSTHLND_REF,&
                            P_INF,T0_INF,Gamma,Mach_Ref,Mach_Normal
-  use MPI_GLOBAL,    only: MyId,ierr,MPI_COMM_WORLD
+  use MPI_GLOBAL,    only: MyId,ierr,MPI_COMM_WORLD,MPI_Abort
 
   ! some arrays and vectors
   use SF_CFD_Global, only: U,V,W,P,T,Rho,Ucons0,&
@@ -26,7 +29,7 @@ subroutine Singular_Initial_Fields
 
   implicit none
   ! Local variables
-  logical:: dir_exists
+  logical:: dir_exists, from_steady
   character(len=100)::FILENAME_FLOW
   character(len=100)::FILENAME_SHK
   integer(kind=ik ):: ic,jc,kc 
@@ -38,25 +41,34 @@ subroutine Singular_Initial_Fields
   real( kind = rk ):: tempP,tempT,indexJ
 
 
- If(IF_Continue_Calculate == 1) then
+ from_steady = starts_unsteady_from_steady()
+ if (IF_Continue_Calculate == 1 .or. from_steady) then
     ! Here we read the initial fields from previous simulation
     ! in order to increase the efficient of the simulation
     ! all the processes read the sepearated files simultaneously
     if(MyId == 0) then
-      write(*,'(A)')"We are reading the initial fields from previous simulation"
-      inquire(file="./RESU/SF_Results00000.flowsfg", exist=dir_exists)
+      if (from_steady) then
+        write(*,'(A)')"We are reading the Steady fields from previous simulation"
+      else
+        write(*,'(A)')"Reading initial fields from "//trim(flow_restart_directory())
+      end if
+      inquire(file=trim(flow_restart_directory())//'/SF_Results00000.flowsfg', exist=dir_exists)
        if (.not. dir_exists) then
-         write(*,'(A)')"The CONT file does not exist, you should start a new simulation"
-          stop
+         write(*,'(A)')"Missing initial flow file: "//trim(flow_restart_directory())//'/SF_Results00000.flowsfg'
+         call MPI_Abort(MPI_COMM_WORLD,11,ierr)
        else
-         write(*,'(A)')"The CONT file exists, we will read the initial fields from it"
+         if (from_steady) then
+           write(*,'(A)')"The CONT file exists, we will read the steady state from it"
+         else
+           write(*,'(A)')"The CONT file exists, we will read the initial fields from it"
+         end if
        end if     
     endif
     
     CALL MPI_Barrier(MPI_COMM_WORLD,ierr);
       
       ! Read the previous results
-      write(filename_flow,'(A,A,I5.5,A)')'RESU/',trim(FilesForContinue),MyId,'.flowsfg'
+      write(filename_flow,'(A,"/",A,I5.5,A)')trim(flow_restart_directory()),trim(FilesForContinue),MyId,'.flowsfg'
       if(MyId == 0 ) write(*,*)"Reading flow"
       open(112,file=filename_flow,form='unformatted',status='old')
        read(112)Ucons0
@@ -73,7 +85,7 @@ subroutine Singular_Initial_Fields
       enddo
 
       ! Read the previous shock informations
-      write(filename_shk,'(A,A,I5.5,A)')'RESU/',trim(FilesForContinue),MyId,'.shksfg'
+      write(filename_shk,'(A,"/",A,I5.5,A)')trim(flow_restart_directory()),trim(FilesForContinue),MyId,'.shksfg'
      if(MyId == 0 ) write(*,*)"Reading ShockH and ShockV"
      open(113,file=filename_shk,form='unformatted',status='old')
       read(113)ShockH
@@ -85,7 +97,12 @@ subroutine Singular_Initial_Fields
     call Singular_Calculate_Jaco
 
     if(MyId == 0) then
-      write(*,'(A)')"We have read the initial fields from previous simulation"
+      if (from_steady) then
+        write(*,'(A)')"We have read the steady fields from previous simulation"
+        write(*,'(A)')"========================================================================================="
+      else
+        write(*,'(A)')"We have read the initial fields from previous simulation"
+      end if
     end if
 
  else
@@ -251,10 +268,12 @@ subroutine Singular_Initial_Fields
     call Parallel_Exchange_Surface(ShockH)
     call Parallel_Exchange_Surface(ShockV)
 
-     if (ModelType == 1)then
-         call output_results
-     else
-         call output_results_singularity
+     if(.not.Phase_Locked.and.(AnalysisType/=Unsteady_NS_Analysis.or.Iteration_start<=1))then
+       if (ModelType == 1)then
+           call output_results
+       else
+           call output_results_singularity
+       endif
      endif
 
 end subroutine Singular_Initial_Fields
@@ -264,12 +283,13 @@ subroutine Elliptical_Initial_Fields
   ! The initial field is designed to be physically consistent with elliptical geometry
 
   ! Module dependencies
+  use SF_CFD_Global, only: flow_restart_directory,starts_unsteady_from_steady,Phase_Locked
   use SF_Constant,   only: ik, rk, NumVar, FilesForContinue, pi,overLap
   use SF_CFD_Global, only: IF_Continue_Calculate, nx_local, nz_local, &
                            Ny, Sxi_Surface, TWall, Re_Ref, CSTHLND_REF, &
                            P_INF, T0_INF, Gamma, Mach_Ref, Mach_Normal, &
                            Geometry_Type, R_head, theta_p_rad
-  use MPI_GLOBAL,    only: MyId, ierr, MPI_COMM_WORLD
+  use MPI_GLOBAL,    only: MyId, ierr, MPI_COMM_WORLD, MPI_Abort
 
   ! Arrays and vectors
   use SF_CFD_Global, only: U, V, W, P, T, Rho, Ucons0, &
@@ -292,7 +312,7 @@ subroutine Elliptical_Initial_Fields
   implicit none
   
   ! Local variables
-  logical :: dir_exists
+  logical :: dir_exists, from_steady
   character(len=100) :: FILENAME_FLOW
   character(len=100) :: FILENAME_SHK
   integer(kind=ik) :: ic, jc, kc 
@@ -313,25 +333,40 @@ subroutine Elliptical_Initial_Fields
   aspect_ratio = 2.0_rk  
 
   ! ============================================================================
-  ! CASE 1: Continue from previous simulation
+  ! CASE 1: Read a saved baseflow or a restart
   ! ============================================================================
-  If (IF_Continue_Calculate == 1) then
+  from_steady = starts_unsteady_from_steady()
+  if (IF_Continue_Calculate == 1 .or. from_steady) then
     if (MyId == 0) then
-      write(*, '(A)') "Reading initial fields from previous simulation"
-      inquire(file="./RESU/SF_Results00000.flowsfg", exist=dir_exists)
-      if (.not. dir_exists) then
-        write(*, '(A)') "CONT file does not exist - starting new simulation"
-        stop
+      if (from_steady) then
+        write(*,'(A)')"We are reading the Steady fields from previous simulation"
       else
-        write(*, '(A)') "CONT file exists - reading initial fields"
+        write(*, '(A)') "Reading initial fields from "//trim(flow_restart_directory())
+      end if
+      inquire(file=trim(flow_restart_directory())//'/SF_Results00000.flowsfg', exist=dir_exists)
+      if (.not. dir_exists) then
+        write(*, '(A)') "Missing initial flow file: "//trim(flow_restart_directory())//'/SF_Results00000.flowsfg'
+        call MPI_Abort(MPI_COMM_WORLD,11,ierr)
+      else
+        if (from_steady) then
+          write(*,'(A)')"The CONT file exists, we will read the steady state from it"
+        else
+          write(*, '(A)') "CONT file exists - reading initial fields"
+        end if
       endif     
     endif
     
     CALL MPI_Barrier(MPI_COMM_WORLD, ierr)
       
     ! Read previous flow results
-    write(filename_flow, '(A,A,I5.5,A)') 'RESU/', trim(FilesForContinue), MyId, '.flowsfg'
-    if (MyId == 0) write(*, *) "Reading flow field"
+    write(filename_flow, '(A,"/",A,I5.5,A)') trim(flow_restart_directory()), trim(FilesForContinue), MyId, '.flowsfg'
+    if (MyId == 0) then
+      if (from_steady) then
+        write(*, *) "Reading flow"
+      else
+        write(*, *) "Reading flow field"
+      end if
+    end if
     open(112, file=filename_flow, form='unformatted', status='old')
     read(112) Ucons0
     close(112)
@@ -348,8 +383,14 @@ subroutine Elliptical_Initial_Fields
     enddo
 
     ! Read previous shock information
-    write(filename_shk, '(A,A,I5.5,A)') 'RESU/', trim(FilesForContinue), MyId, '.shksfg'
-    if (MyId == 0) write(*, *) "Reading shock height and velocity"
+    write(filename_shk, '(A,"/",A,I5.5,A)') trim(flow_restart_directory()), trim(FilesForContinue), MyId, '.shksfg'
+    if (MyId == 0) then
+      if (from_steady) then
+        write(*, *) "Reading ShockH and ShockV"
+      else
+        write(*, *) "Reading shock height and velocity"
+      end if
+    end if
     open(113, file=filename_shk, form='unformatted', status='old')
     read(113) ShockH
     read(113) ShockV
@@ -359,7 +400,12 @@ subroutine Elliptical_Initial_Fields
     call Singular_Calculate_Jaco
 
     if (MyId == 0) then
-      write(*, '(A)') "Successfully read initial fields from previous simulation"
+      if (from_steady) then
+        write(*,'(A)')"We have read the steady fields from previous simulation"
+        write(*,'(A)')"========================================================================================="
+      else
+        write(*, '(A)') "Successfully read initial fields from previous simulation"
+      end if
     endif
 
   ! ============================================================================
@@ -592,10 +638,12 @@ subroutine Elliptical_Initial_Fields
   ! ============================================================================
   ! OUTPUT INITIAL FIELD
   ! ============================================================================
-  if (ModelType == 1) then
-    call output_results
-  else
-    call output_results_singularity
+  if (.not.Phase_Locked) then
+    if (ModelType == 1) then
+      call output_results
+    else
+      call output_results_singularity
+    endif
   endif
 
   if (MyId == 0) then

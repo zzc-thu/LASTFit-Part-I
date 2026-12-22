@@ -136,18 +136,18 @@ subroutine Calculate_Pert(Iter)
       enddo 
     enddo
 
- ! ´ò¿ªÎÄ¼ş
+ ! æ‰“å¼€æ–‡ä»¶
 !open(unit=10, file='output.dat',  status='replace', action='write')
 !
-!! ¼ÙÉèÊı×éRho0(1,:,1)ÓĞn¸öÔªËØ£¬ÎÒÃÇÊ¹ÓÃÑ­»·
-!do ic = 1, size(Rho0, 2)   ! µÚ¶ş¸öÎ¬¶ÈµÄ´óĞ¡
+!! å‡è®¾æ•°ç»„Rho0(1,:,1)æœ‰nä¸ªå…ƒç´ ï¼Œæˆ‘ä»¬ä½¿ç”¨å¾ªç¯
+!do ic = 1, size(Rho0, 2)   ! ç¬¬äºŒä¸ªç»´åº¦çš„å¤§å°
 !    write(10, '(F10.5)') Rho0(1, ic, 1)
 !end do
 !
-!do ic = 1, size(Rho0_interp, 2)   ! µÚ¶ş¸öÎ¬¶ÈµÄ´óĞ¡
+!do ic = 1, size(Rho0_interp, 2)   ! ç¬¬äºŒä¸ªç»´åº¦çš„å¤§å°
 !    write(10, '(F10.5)') Rho0_interp(1, ic, 1)
 !end do
-!! ¹Ø±ÕÎÄ¼ş
+!! å…³é—­æ–‡ä»¶
 !close(10)   
     
     do kc = 1, nz_local
@@ -176,7 +176,7 @@ subroutine Calculate_Pert(Iter)
     enddo
     
     !write(*,*)"loc_jc:",loc_jc
-    !write(*,*)"Rho_interp£º",Rho_interp(1,:,1)
+    !write(*,*)"Rho_interpï¼š",Rho_interp(1,:,1)
     !calculate the perturbed fields
     do kc = 1, nz_local
      do jc = 1,2*Ny-1
@@ -191,7 +191,7 @@ subroutine Calculate_Pert(Iter)
      enddo
     enddo
     
-!write(*,*)"Rho_pert£º",Rho_pert(1,:,1)
+!write(*,*)"Rho_pertï¼š",Rho_pert(1,:,1)
   
     call Parallel_Exchange(X_grid_steady)
     call Parallel_Exchange(Y_grid_steady)
@@ -278,23 +278,23 @@ OutputFileNo = OutputFileNo + 1;
  
  
 !subroutine InterpToSteadyGrid(h_unsteady, phi_unsteady, h_steady, phi_interp)
-!    !--- ÊäÈëÊä³ö²ÎÊıÉùÃ÷ ---
+!    !--- è¾“å…¥è¾“å‡ºå‚æ•°å£°æ˜ ---
 !    use SF_Constant,  only: ik,rk,OverLap
 !    use SF_CFD_Global,only: nx_local,nz_local,Ny
 !    implicit none
-!    !real( kind = rk ), intent(in)  :: h_unsteady  (1-OverLap:nx_local+OverLap, 1:ny, 1-OverLap:nz_local+OverLap)   ! ·Ç¶¨³£Íø¸ñ¸ß¶È(3D)
-!    !real( kind = rk ), intent(in)  :: phi_unsteady(1-OverLap:nx_local+OverLap, 1:ny, 1-OverLap:nz_local+OverLap)  ! ·Ç¶¨³£ÎïÀíÁ¿(3D)
-!    !real( kind = rk ), intent(in)  :: h_steady    (1-OverLap:nx_local+OverLap, 1:2*ny-1, 1-OverLap:nz_local+OverLap)     ! ¶¨³£Íø¸ñ¸ß¶È(3D)
-!    !real( kind = rk ), intent(out) :: phi_interp  (1-OverLap:nx_local+OverLap, 1:2*ny-1, 1-OverLap:nz_local+OverLap)  ! Êä³öÎïÀíÁ¿(3D)
-!    real( kind = rk ), intent(in)  :: h_unsteady  (:, :, :)   ! ·Ç¶¨³£Íø¸ñ¸ß¶È(3D)
-!    real( kind = rk ), intent(in)  :: phi_unsteady(:, :, :)  ! ·Ç¶¨³£ÎïÀíÁ¿(3D)
-!    real( kind = rk ), intent(in)  :: h_steady    (:, :, :)   ! ¶¨³£Íø¸ñ¸ß¶È(3D)
-!    real( kind = rk ), intent(out) :: phi_interp  (:, :, :)  ! Êä³öÎïÀíÁ¿(3D)    
+!    !real( kind = rk ), intent(in)  :: h_unsteady  (1-OverLap:nx_local+OverLap, 1:ny, 1-OverLap:nz_local+OverLap)   ! éå®šå¸¸ç½‘æ ¼é«˜åº¦(3D)
+!    !real( kind = rk ), intent(in)  :: phi_unsteady(1-OverLap:nx_local+OverLap, 1:ny, 1-OverLap:nz_local+OverLap)  ! éå®šå¸¸ç‰©ç†é‡(3D)
+!    !real( kind = rk ), intent(in)  :: h_steady    (1-OverLap:nx_local+OverLap, 1:2*ny-1, 1-OverLap:nz_local+OverLap)     ! å®šå¸¸ç½‘æ ¼é«˜åº¦(3D)
+!    !real( kind = rk ), intent(out) :: phi_interp  (1-OverLap:nx_local+OverLap, 1:2*ny-1, 1-OverLap:nz_local+OverLap)  ! è¾“å‡ºç‰©ç†é‡(3D)
+!    real( kind = rk ), intent(in)  :: h_unsteady  (:, :, :)   ! éå®šå¸¸ç½‘æ ¼é«˜åº¦(3D)
+!    real( kind = rk ), intent(in)  :: phi_unsteady(:, :, :)  ! éå®šå¸¸ç‰©ç†é‡(3D)
+!    real( kind = rk ), intent(in)  :: h_steady    (:, :, :)   ! å®šå¸¸ç½‘æ ¼é«˜åº¦(3D)
+!    real( kind = rk ), intent(out) :: phi_interp  (:, :, :)  ! è¾“å‡ºç‰©ç†é‡(3D)    
 !    
-!    !--- ¾Ö²¿±äÁ¿ ---
+!    !--- å±€éƒ¨å˜é‡ ---
 !    integer( kind = ik ) :: ic, jc, kc
 !    
-!    !--- ÈıÎ¬Íø¸ñ±éÀú ---
+!    !--- ä¸‰ç»´ç½‘æ ¼éå† ---
 !        do kc = 1, nz_local
 !            do ic = 1, nx_local
 !                
@@ -306,29 +306,29 @@ OutputFileNo = OutputFileNo + 1;
 !    end subroutine InterpToSteadyGrid
     
     !subroutine LinearInterp1D(x, y, xi, yi) 
-    !!--- ÊäÈëÊä³ö²ÎÊıÉùÃ÷ --- 
+    !!--- è¾“å…¥è¾“å‡ºå‚æ•°å£°æ˜ --- 
     !use SF_Constant,  only: ik,rk 
     !use SF_CFD_Global,only: ny 
     !
     !implicit none 
-    !real(kind = rk), intent(in) :: x(ny)    ! Ô­Ê¼Íø¸ñµã 
-    !real(kind = rk), intent(in) :: y(ny)    ! Ô­Ê¼ÎïÀíÁ¿ 
-    !real(kind = rk), intent(in) :: xi(ny)   ! ²åÖµÍø¸ñµã 
-    !real(kind = rk), intent(out) :: yi(ny)  ! ²åÖµºóµÄÎïÀíÁ¿ 
+    !real(kind = rk), intent(in) :: x(ny)    ! åŸå§‹ç½‘æ ¼ç‚¹ 
+    !real(kind = rk), intent(in) :: y(ny)    ! åŸå§‹ç‰©ç†é‡ 
+    !real(kind = rk), intent(in) :: xi(ny)   ! æ’å€¼ç½‘æ ¼ç‚¹ 
+    !real(kind = rk), intent(out) :: yi(ny)  ! æ’å€¼åçš„ç‰©ç†é‡ 
     !
     !
-    !!--- ¾Ö²¿±äÁ¿ --- 
+    !!--- å±€éƒ¨å˜é‡ --- 
     !integer(kind = ik) :: i, j 
     !real(kind = rk) :: slope 
     !
-    !!--- ±éÀú²åÖµµã --- 
+    !!--- éå†æ’å€¼ç‚¹ --- 
     !do i = 1, ny 
-    !    ! Ñ°ÕÒ²åÖµµãËùÔÚµÄÇø¼ä 
+    !    ! å¯»æ‰¾æ’å€¼ç‚¹æ‰€åœ¨çš„åŒºé—´ 
     !    do j = 1, ny - 1 
     !        if (xi(i) >= x(j) .and. xi(i) <= x(j+1)) then 
-    !            ! ¼ÆËãÏßĞÔ²åÖµµÄĞ±ÂÊ 
+    !            ! è®¡ç®—çº¿æ€§æ’å€¼çš„æ–œç‡ 
     !            slope = (y(j+1) - y(j)) / (x(j+1) - x(j)) 
-    !            ! ½øĞĞÏßĞÔ²åÖµ 
+    !            ! è¿›è¡Œçº¿æ€§æ’å€¼ 
     !            yi(i) = y(j) + slope * (xi(i) - x(j)) 
     !            exit 
     !        end if 
@@ -336,35 +336,35 @@ OutputFileNo = OutputFileNo + 1;
     !end do 
     !end subroutine LinearInterp1D 
     
-    ! µ¼Èë±ØÒªµÄÄ£¿é 
+    ! å¯¼å…¥å¿…è¦çš„æ¨¡å— 
 subroutine CubicSplineInterp1D(x, y, xi, yi,local_ny)
-    !--- ÊäÈëÊä³ö²ÎÊıÉùÃ÷ --- 
+    !--- è¾“å…¥è¾“å‡ºå‚æ•°å£°æ˜ --- 
     use SF_Constant,  only: ik,rk 
     use SF_CFD_Global,only: ny 
     implicit none 
     integer(kind = ik), intent(in) :: local_ny
-    real(kind = rk), intent(in) :: x(1:ny)    ! Ô­Ê¼Íø¸ñµã 
-    real(kind = rk), intent(in) :: y(1:ny)    ! Ô­Ê¼ÎïÀíÁ¿ 
-    real(kind = rk), intent(in) :: xi(1:local_ny)   ! ²åÖµÍø¸ñµã
-    real(kind = rk), intent(out) :: yi(1:local_ny)  ! ²åÖµºóµÄÎïÀíÁ¿
+    real(kind = rk), intent(in) :: x(1:ny)    ! åŸå§‹ç½‘æ ¼ç‚¹ 
+    real(kind = rk), intent(in) :: y(1:ny)    ! åŸå§‹ç‰©ç†é‡ 
+    real(kind = rk), intent(in) :: xi(1:local_ny)   ! æ’å€¼ç½‘æ ¼ç‚¹
+    real(kind = rk), intent(out) :: yi(1:local_ny)  ! æ’å€¼åçš„ç‰©ç†é‡
  
-    !--- ¾Ö²¿±äÁ¿ --- 
+    !--- å±€éƒ¨å˜é‡ --- 
     integer(kind = ik) :: i, j 
     real(kind = rk) :: h(ny-1), alpha(ny-1), l(ny), mu(ny), z(ny) 
     real(kind = rk) :: a(ny), b(ny), c(ny), d(ny) 
     real(kind = rk) :: dx, dy 
  
-    ! ¼ÆËã²½³¤ 
+    ! è®¡ç®—æ­¥é•¿ 
     do i = 1, ny-1 
         h(i) = x(i+1) - x(i) 
     end do 
  
-    ! ¼ÆËã alpha 
+    ! è®¡ç®— alpha 
     do i = 2, ny-1 
         alpha(i) = 3.0_rk / h(i) * (y(i+1) - y(i)) - 3.0_rk / h(i-1) * (y(i) - y(i-1)) 
     end do 
  
-    ! Çó½âÈı¶Ô½ÇÏßĞÔ·½³Ì×é 
+    ! æ±‚è§£ä¸‰å¯¹è§’çº¿æ€§æ–¹ç¨‹ç»„ 
     l(1) = 1.0_rk 
     mu(1) = 0.0_rk 
     z(1) = 0.0_rk 
@@ -383,13 +383,13 @@ subroutine CubicSplineInterp1D(x, y, xi, yi,local_ny)
         a(j) = y(j) 
     end do 
  
-    ! ±éÀú²åÖµµã 
+    ! éå†æ’å€¼ç‚¹ 
     do i = 1, local_ny
-        ! Ñ°ÕÒ²åÖµµãËùÔÚµÄÇø¼ä 
+        ! å¯»æ‰¾æ’å€¼ç‚¹æ‰€åœ¨çš„åŒºé—´ 
         do j = 1, ny - 1 
             if (xi(i) >= x(j) .and. xi(i) <= x(j+1)) then 
                 dx = xi(i) - x(j) 
-                ! ½øĞĞÈı´ÎÑùÌõ²åÖµ 
+                ! è¿›è¡Œä¸‰æ¬¡æ ·æ¡æ’å€¼ 
                 yi(i) = a(j) + b(j) * dx + c(j) * dx**2 + d(j) * dx**3 
                 exit 
             end if 
@@ -402,26 +402,26 @@ SUBROUTINE NewtonInterpHighOrder(x, y, n, xi, m, yi)
     INTEGER, INTENT(IN) :: n, m 
     REAL*8, INTENT(IN) :: x(n), y(n), xi(m)
     REAL*8, INTENT(OUT) :: yi(m)
-    REAL*8, ALLOCATABLE :: F(:,:)  ! ¶¯Ì¬·ÖÅä²îÉÌ±í
+    REAL*8, ALLOCATABLE :: F(:,:)  ! åŠ¨æ€åˆ†é…å·®å•†è¡¨
     INTEGER :: i, j, k 
     REAL*8 :: term, prod_term 
  
-    ! ¶¯Ì¬·ÖÅäÄÚ´æÒÔ±ÜÃâ¶ÑÕ»Òç³ö[4]()
+    ! åŠ¨æ€åˆ†é…å†…å­˜ä»¥é¿å…å †æ ˆæº¢å‡º[4]()
     ALLOCATE(F(n, n))
     
-    ! ³õÊ¼»¯²îÉÌ±í
+    ! åˆå§‹åŒ–å·®å•†è¡¨
     F(:, 1) = y(:)
     
-    ! ¹¹½¨²îÉÌ±í£¨ÖÁn-1½×£©
+    ! æ„å»ºå·®å•†è¡¨ï¼ˆè‡³n-1é˜¶ï¼‰
     DO j = 2, n 
         DO i = j, n 
             F(i, j) = (F(i, j-1) - F(i-1, j-1)) / (x(i) - x(i-j+1))
         END DO 
     END DO 
  
-    ! Å£¶Ù²åÖµ¹«Ê½ 
+    ! ç‰›é¡¿æ’å€¼å…¬å¼ 
     DO k = 1, m 
-        term = F(1, 1)  ! ³£ÊıÏî 
+        term = F(1, 1)  ! å¸¸æ•°é¡¹ 
         prod_term = 1.0D0 
         DO j = 2, n 
             prod_term = prod_term * (xi(k) - x(j-1))
@@ -430,7 +430,7 @@ SUBROUTINE NewtonInterpHighOrder(x, y, n, xi, m, yi)
         yi(k) = term 
     END DO 
  
-    ! ÊÍ·ÅÄÚ´æ 
+    ! é‡Šæ”¾å†…å­˜ 
     DEALLOCATE(F)
 END SUBROUTINE NewtonInterpHighOrder 
     
@@ -439,25 +439,25 @@ END SUBROUTINE NewtonInterpHighOrder
 !    use MPI_Global
 !    implicit none 
 ! 
-!    ! ÈıÎ¬Êä³öº¯ÊıËµÃ÷£º 
-!    ! - z·½Ïò°üº¬overlap£¨ÀàËÆÔ­x·½Ïò£© 
-!    ! - y·½ÏòÎŞoverlap 
-!    ! - Êı¾İ°´x-y-zÎ¬¶È´æ´¢ 
+!    ! ä¸‰ç»´è¾“å‡ºå‡½æ•°è¯´æ˜ï¼š 
+!    ! - zæ–¹å‘åŒ…å«overlapï¼ˆç±»ä¼¼åŸxæ–¹å‘ï¼‰ 
+!    ! - yæ–¹å‘æ— overlap 
+!    ! - æ•°æ®æŒ‰x-y-zç»´åº¦å­˜å‚¨ 
 ! 
 !    INTEGER(kind = ik)::ki, ia, i, j, k, FileNumber 
 !    INTEGER(kind = ik)::np_recv, i1, j1, k1 
 !    INTEGER(kind = ik)::Nx, Ny, Nz, nx_local, ny_local, nz_local 
 !    INTEGER Status(MPI_STATUS_SIZE) 
-!    !INTEGER(kind = ik)::ierr  ! ¶¨ÒåMPI´íÎó±äÁ¿ 
+!    !INTEGER(kind = ik)::ierr  ! å®šä¹‰MPIé”™è¯¯å˜é‡ 
 !    REAL(kind = rk)::Uin(1-overLAP:nx_local+overLAP, 1:ny_local, 1-overLAP:nz_local+overLAP) 
 !    REAL(kind = rk)::U(nx_local, ny_local, nz_local) 
 !    REAL(kind = rk)::buff1(nx_local*ny_local*nz_local), buff2(nx_local, ny_local, nz_local) 
 !    REAL(kind = rk)::F(Nx, Ny, Nz) 
 ! 
-!    ! ³õÊ¼»¯±¾µØÊı¾İ£¨È¥³ıoverlap£© 
+!    ! åˆå§‹åŒ–æœ¬åœ°æ•°æ®ï¼ˆå»é™¤overlapï¼‰ 
 !    U = Uin(1:nx_local, 1:ny_local, 1:nz_local) 
 ! 
-!    ! Ö÷½ø³Ì´¦Àí 
+!    ! ä¸»è¿›ç¨‹å¤„ç† 
 !    if(myid == 0) then 
 !        !allocate(buff1(nx_local*ny_local*nz_local), stat=ierr) 
 !        !if (ierr /= 0) then 
@@ -470,7 +470,7 @@ END SUBROUTINE NewtonInterpHighOrder
 !            np_recv = ki 
 ! 
 !            if(np_recv == 0) then 
-!                ! Ö÷½ø³ÌÖ±½ÓĞ´Èë±¾µØÊı¾İ 
+!                ! ä¸»è¿›ç¨‹ç›´æ¥å†™å…¥æœ¬åœ°æ•°æ® 
 !                do i1 = 1, nx_local 
 !                    do j1 = 1, ny_local 
 !                        do k1 = 1, nz_local 
@@ -479,7 +479,7 @@ END SUBROUTINE NewtonInterpHighOrder
 !                    end do 
 !                end do 
 !            else 
-!                ! ½ÓÊÕÆäËû½ø³ÌÊı¾İ 
+!                ! æ¥æ”¶å…¶ä»–è¿›ç¨‹æ•°æ® 
 !                call MPI_Recv(buff1, i_nn(ki)*ny*k_nn(ki), MPI_DOUBLE_PRECISION, & 
 !                              np_recv, 90001, MPI_COMM_WORLD, Status, ierr) 
 !                !if (ierr /= 0) then 
@@ -487,7 +487,7 @@ END SUBROUTINE NewtonInterpHighOrder
 !                !    stop 
 !                !end if 
 ! 
-!                ! ÖØ×éÈıÎ¬Êı¾İ 
+!                ! é‡ç»„ä¸‰ç»´æ•°æ® 
 !                do k1 = 1, k_nn(ki) 
 !                    do j1 = 1, ny_local 
 !                        do i1 = 1, i_nn(ki) 
@@ -501,11 +501,11 @@ END SUBROUTINE NewtonInterpHighOrder
 !            end if 
 !        end do 
 ! 
-!        ! Ğ´ÈëÈ«¾ÖÎÄ¼ş 
+!        ! å†™å…¥å…¨å±€æ–‡ä»¶ 
 !        WRITE(FileNumber) F 
 !        !deallocate(buff1) 
 !    else 
-!        ! ·ÇÖ÷½ø³Ì·¢ËÍÊı¾İ 
+!        ! éä¸»è¿›ç¨‹å‘é€æ•°æ® 
 !        ! allocate(buff2(nx_local, ny_local, nz_local), stat=ierr) 
 !        !if (ierr /= 0) then 
 !        !    write(*,*) 'Memory allocation for buff2 failed!' 
@@ -513,7 +513,7 @@ END SUBROUTINE NewtonInterpHighOrder
 !        !end if 
 !        buff2 = U 
 ! 
-!        ! Õ¹Æ½ÈıÎ¬Êı×éÎªÒ»Î¬ 
+!        ! å±•å¹³ä¸‰ç»´æ•°ç»„ä¸ºä¸€ç»´ 
 !        call MPI_Bsend(buff2(1,1,1), nx_local*ny_local*nz_local, MPI_DOUBLE_PRECISION, & 
 !                       0, 90001, MPI_COMM_WORLD, ierr) 
 !        !if (ierr /= 0) then 
@@ -523,7 +523,7 @@ END SUBROUTINE NewtonInterpHighOrder
 !        !deallocate(buff2) 
 !    end if 
 ! 
-!    ! Í¬²½ËùÓĞ½ø³Ì 
+!    ! åŒæ­¥æ‰€æœ‰è¿›ç¨‹ 
 !    call MPI_BARRIER(MPI_COMM_WORLD, ierr) 
 !    !if (ierr /= 0) then 
 !    !    write(*,*) 'MPI_BARRIER failed!' 
@@ -533,3 +533,40 @@ END SUBROUTINE NewtonInterpHighOrder
 ! 
 !END SUBROUTINE Parallel_OutputFunction3D 
 !    
+
+! Native-grid phase output for the standard UnSF integrator. Load its reference once per run.
+subroutine write_standard_unsf_phase(step,time)
+  use SF_Constant, only: ik,rk,FilesForContinue
+  use SF_CFD_Global, only: Ucons0,Ucons0_steady,ShockH,ShockV,ShockH_steady,ShockV_steady
+  use OutputParaView, only: output_unsf_phase_vtk
+  use MPI_Global, only: MyId,MPI_COMM_WORLD,MPI_Abort,ierr
+  implicit none
+  integer(ik), intent(in) :: step
+  real(rk), intent(in) :: time
+  logical, save :: reference_loaded=.false.
+  character(96) :: stem
+  integer :: unit,status
+
+  if(.not.reference_loaded)then
+    write(stem,'(a,a,i5.5)')'RESU_STEADY/',trim(FilesForContinue),MyId
+    open(newunit=unit,file=trim(stem)//'.flowsfg',form='unformatted',status='old',action='read',iostat=status)
+    if(status==0)then
+      read(unit,iostat=status)Ucons0_steady
+      close(unit)
+    endif
+    if(status==0)then
+      open(newunit=unit,file=trim(stem)//'.shksfg',form='unformatted',status='old',action='read',iostat=status)
+      if(status==0)then
+        read(unit,iostat=status)ShockH_steady
+        if(status==0)read(unit,iostat=status)ShockV_steady
+        close(unit)
+      endif
+    endif
+    if(status/=0)then
+      write(*,'(2a)')'Cannot read steady reference flow or shock for UnSF phase output: ',trim(stem)
+      call MPI_Abort(MPI_COMM_WORLD,99,ierr)
+    endif
+    reference_loaded=.true.
+  endif
+  call output_unsf_phase_vtk(step,time,Ucons0,Ucons0_steady,ShockH,ShockV,ShockH_steady,ShockV_steady)
+end subroutine write_standard_unsf_phase

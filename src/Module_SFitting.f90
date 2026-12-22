@@ -55,63 +55,8 @@ SUBROUTINE ShockRelation3D
 END SUBROUTINE ShockRelation3D
 
 SUBROUTINE Calculate_ShockAC3D
-  use SF_Constant,    only:ik,rk,NumVar
-  use SF_CFD_Global,  only:nx_local,Ny,nz_local,Gamma
-
-  ! arrays
-  use SF_CFD_Global,  only:CV_INF,FINV_INF,GINV_INF,HINV_INF,invF,invG,invH,&
-                           Rho,U,V,W,P,ShockNormalX,ShockNormalY,ShockNormalZ,ShockVN,&
-                           ax_tau,ay_tau,az_tau,dUcons0,Ucons0,ShockAc,ShockXtau,ShockYtau,ShockZtau,&
-                           WallNormalX,WallNormalY,WallNormalZ
-
-  implicit none
-  real( kind = rk )::locRho,locU,locV,locW,locP,locC,locUns
-  real( kind = rk )::LAM5,L5(5_ik)
-  real( kind = rk )::SUM_L5_U,SUM_L5_FG,FG
-  integer( kind = ik )::ic,jc,kc,iVar
-   
-  jc = Ny;
-  do kc = 1,nz_local
-   do ic = 1,nx_local
-    locRho = Rho(ic,jc,kc);
-    locU   =   U(ic,jc,kc);
-    locV   =   V(ic,jc,kc);
-    locW   =   W(ic,jc,kc);
-    locP   =   P(ic,jc,kc);
-    locC   = sqrt(Gamma * locP / locRho);
-    ! Calculate the local normal
-    locUns = locU * ShockNormalX(ic,kc) + locV * ShockNormalY(ic,kc) + locW * ShockNormalZ(ic,kc);
-    LAM5   = locUns - ShockVN(ic,kc) + locC;
-
-    L5(1) = 0.5d0 * (Gamma - 1.d0)*( locU * locU + locV * locV + locW * locW ) - locUns * locC; 
-    L5(2) =        -(Gamma - 1.d0)* locU + ShockNormalX(ic,kc) * locC;
-    L5(3) =        -(Gamma - 1.d0)* locV + ShockNormalY(ic,kc) * locC;
-    L5(4) =        -(Gamma - 1.d0)* locW + ShockNormalZ(ic,kc) * locC;
-    L5(5) =         (Gamma - 1.d0);
-
-    SUM_L5_U  = 0.d0;
-    SUM_L5_FG = 0.d0;
-
-    DO iVar = 1,NumVar
-      FG = LAM5 * dUcons0(iVar,ic,jc,kc) + ax_tau(ic,kc) * (invF(iVar,ic,jc,kc) - FINV_INF(iVar)) &
-                                         + ay_tau(ic,kc) * (invG(iVar,ic,jc,kc) - GINV_INF(iVar)) &
-                                         + az_tau(ic,kc) * (invH(iVar,ic,jc,kc) - HINV_INF(iVar));
-
-      SUM_L5_U  = SUM_L5_U  + L5(iVar) * (Ucons0(iVar,ic,jc,kc) - CV_INF(iVar));
-      SUM_L5_FG = SUM_L5_FG + L5(iVar) * FG;                       
-    ENDDO
-    
-    ! Calculate the ShockAc
-    ShockAc(ic,kc) = SUM_L5_FG/SUM_L5_U - (ax_tau(ic,kc) * ShockXtau(ic,kc) &
-                                        &+ ay_tau(ic,kc) * ShockYtau(ic,kc) &
-                                        &+ az_tau(ic,kc) * ShockZtau(ic,kc));
-
-    ShockAc(ic,kc) = ShockAc(ic,kc)/( WallNormalX(ic,kc) * ShockNormalX(ic,kc) &
-                                   &+ WallNormalY(ic,kc) * ShockNormalY(ic,kc) &
-                                   &+ WallNormalZ(ic,kc) * ShockNormalZ(ic,kc));
-   enddo
-  enddo
-
+ implicit none
+ call sf_stage_apply
 END SUBROUTINE Calculate_ShockAC3D
 
 SUBROUTINE Calculate_ShockAC3D_Implicit
@@ -312,6 +257,7 @@ SUBROUTINE Calculate_ShockAC3D_Implicit
   call Parallel_Exchange_Surface(AsUs_P3(4,:,:))
   call Parallel_Exchange_Surface(AsUs_P3(5,:,:))
 
+ call sf_stage_apply
 END SUBROUTINE Calculate_ShockAC3D_Implicit
 
 
@@ -508,116 +454,8 @@ SUBROUTINE ShockRelation3D_per0(Rho_free,U_free,V_free,W_free,P_free,sRho_pert,s
 END SUBROUTINE ShockRelation3D_per0
 
 SUBROUTINE Calculate_ShockAC3D_unsteady
-  use SF_Constant,    only:ik,rk,NumVar
-  use SF_CFD_Global,  only:nx_local,Ny,nz_local,Gamma
-
-  ! arrays
-  use SF_CFD_Global,  only:CV_INF,FINV_INF,GINV_INF,HINV_INF,invF,invG,invH,&
-                           Rho,U,V,W,P,ShockNormalX,ShockNormalY,ShockNormalZ,ShockVN,&
-                           ax_tau,ay_tau,az_tau,dUcons0,Ucons0,ShockAc,ShockXtau,ShockYtau,ShockZtau,&
-                           WallNormalX,WallNormalY,WallNormalZ,x_grid,&
-                           Rho_inf,U_inf,V_inf,W_inf,P_inf,C_inf,CV_inf,&
-                           Pert_Type,k_infty,epsilon,dt0,Gamma,Mach_Ref,&
-                           Rho_free,U_free,V_free,W_free,P_free,&
-                           Rho_pert_tau,U_pert_tau,V_pert_tau,W_pert_tau,P_pert_tau
-  !subs and functions
-  implicit none
-  real( kind = rk )::locRho,locU,locV,locW,locP,locC,locUns
-  real( kind = rk )::LAM5,L5(5_ik)
-  real( kind = rk )::SUM_L5_U,SUM_L5_FG,FG
-  real( kind = rk )::FG_f,SUM_L5_FG_f
-  integer( kind = ik )::ic,jc,kc,iVar
-
-  real( kind = rk ), dimension(:,:,:,:), allocatable :: CV_free,FCV_free,GCV_free,HCV_free
-  real( kind = rk ), dimension(:,:,:,:), allocatable :: CV_free_tau,FCV_free_tau,GCV_free_tau,HCV_free_tau
-  real( kind = rk ), dimension(:,:,:,:), allocatable :: FGCV_free_tau
-  
-    allocate(CV_free(1:NumVar,1:nx_local,1:Ny,1:nz_local))
-    allocate(FCV_free(1:NumVar,1:nx_local,1:Ny,1:nz_local))
-    allocate(GCV_free(1:NumVar,1:nx_local,1:Ny,1:nz_local))
-    allocate(HCV_free(1:NumVar,1:nx_local,1:Ny,1:nz_local))
-    allocate(CV_free_tau(1:NumVar,1:nx_local,1:Ny,1:nz_local))
-    allocate(FCV_free_tau(1:NumVar,1:nx_local,1:Ny,1:nz_local))
-    allocate(GCV_free_tau(1:NumVar,1:nx_local,1:Ny,1:nz_local))
-    allocate(HCV_free_tau(1:NumVar,1:nx_local,1:Ny,1:nz_local))
-    allocate(FGCV_free_tau(1:NumVar,1:nx_local,1:Ny,1:nz_local))
-    
-    ! Calculate the inf variables
-  jc = Ny;
-  do kc = 1,nz_local
-   do ic = 1,nx_local
-    locRho = Rho(ic,jc,kc);
-    locU   =   U(ic,jc,kc);
-    locV   =   V(ic,jc,kc);
-    locW   =   W(ic,jc,kc);
-    locP   =   P(ic,jc,kc);
-    locC   =   sqrt(Gamma * locP / locRho);
-    ! Calculate the local normal
-    locUns = locU * ShockNormalX(ic,kc) + locV * ShockNormalY(ic,kc) + locW * ShockNormalZ(ic,kc);
-    LAM5   = locUns - ShockVN(ic,kc) + locC;
-
-    L5(1) = 0.5d0 * ( Gamma - 1.d0 )*( locU * locU + locV * locV + locW * locW ) - locUns * locC; 
-    L5(2) =        -( Gamma - 1.d0 )*  locU + ShockNormalX(ic,kc) * locC;
-    L5(3) =        -( Gamma - 1.d0 )*  locV + ShockNormalY(ic,kc) * locC;
-    L5(4) =        -( Gamma - 1.d0 )*  locW + ShockNormalZ(ic,kc) * locC;
-    L5(5) =         ( Gamma - 1.d0 );
-
-    SUM_L5_U  = 0.d0;
-    SUM_L5_FG = 0.d0;
-    SUM_L5_FG_f = 0.d0;
-    
-   
-       call UtoCV_CPG(Rho_free(ic,jc,kc),U_free(ic,jc,kc),V_free(ic,jc,kc),W_free(ic,jc,kc),P_free(ic,jc,kc),CV_free(:,ic,jc,kc))
-       
-       call UtoFlux_CPG3D(Rho_free(ic,jc,kc),U_free(ic,jc,kc),V_free(ic,jc,kc),W_free(ic,jc,kc),P_free(ic,jc,kc),FCV_FREE(:,ic,jc,kc),&
-           &GCV_FREE(:,ic,jc,kc),HCV_FREE(:,ic,jc,kc))
-       
-       call UtoCV_tau(Rho_free(ic,jc,kc),U_free(ic,jc,kc),V_free(ic,jc,kc),W_free(ic,jc,kc),&
-           &Rho_pert_tau(ic,jc,kc),U_pert_tau(ic,jc,kc),V_pert_tau(ic,jc,kc),W_pert_tau(ic,jc,kc),P_pert_tau(ic,jc,kc),CV_free_tau(:,ic,jc,kc))
-       
-       call UtoFlux_tau(Rho_free(ic,jc,kc),U_free(ic,jc,kc),V_free(ic,jc,kc),W_free(ic,jc,kc),P_free(ic,jc,kc),&
-           &Rho_pert_tau(ic,jc,kc),U_pert_tau(ic,jc,kc),V_pert_tau(ic,jc,kc),W_pert_tau(ic,jc,kc),P_pert_tau(ic,jc,kc),&
-           &FCV_FREE_tau(:,ic,jc,kc),GCV_FREE_tau(:,ic,jc,kc),HCV_FREE_tau(:,ic,jc,kc))
-      
-    DO iVar = 1,NumVar
-      FG = LAM5 * dUcons0(iVar,ic,jc,kc) + ax_tau(ic,kc) * (invF(iVar,ic,jc,kc) - FCV_FREE(iVar,ic,jc,kc)) &
-                                         + ay_tau(ic,kc) * (invG(iVar,ic,jc,kc) - GCV_FREE(iVar,ic,jc,kc)) &
-                                         + az_tau(ic,kc) * (invH(iVar,ic,jc,kc) - HCV_FREE(iVar,ic,jc,kc));
-
-      FGCV_Free_tau(iVar,ic,jc,kc) = (ShockNormalX(ic,kc)* FCV_free_tau(iVar,ic,jc,kc)) + &
-                                   & (ShockNormalY(ic,kc)* GCV_free_tau(iVar,ic,jc,kc)) + &
-                                   & (ShockNormalZ(ic,kc)* HCV_free_tau(iVar,ic,jc,kc));
-       
-      FG_f = FGCV_Free_tau(iVar,ic,jc,kc) - ShockVN(ic,kc) * CV_free_tau(iVar,ic,jc,kc);
-      
-      SUM_L5_U    = SUM_L5_U  + L5(iVar) * (Ucons0(iVar,ic,jc,kc) - CV_free(iVar,ic,jc,kc));
-      SUM_L5_FG   = SUM_L5_FG + L5(iVar) * FG;   
-      SUM_L5_FG_f = SUM_L5_FG_f + L5(iVar) * FG_f;
-    ENDDO
-    ! Calculate the ShockAc
-    ShockAc(ic,kc) = SUM_L5_FG/SUM_L5_U - (ax_tau(ic,kc) * ShockXtau(ic,kc) &
-                                        &+ ay_tau(ic,kc) * ShockYtau(ic,kc) &
-                                        &+ az_tau(ic,kc) * ShockZtau(ic,kc))&
-                                        &- (SUM_L5_FG_f/SUM_L5_U);
-
-    ShockAc(ic,kc) = ShockAc(ic,kc)/( WallNormalX(ic,kc) * ShockNormalX(ic,kc) &
-                                   &+ WallNormalY(ic,kc) * ShockNormalY(ic,kc) &
-                                   &+ WallNormalZ(ic,kc) * ShockNormalZ(ic,kc));
-   enddo
-  enddo
-  
-!write(*,*),'shockac(:,1)',shockac(:,1) 
-
-     deallocate(CV_free)
-     deallocate(FCV_free)
-     deallocate(GCV_free)
-     deallocate(HCV_free)
-     deallocate(CV_free_tau)
-     deallocate(FCV_free_tau)
-     deallocate(GCV_free_tau)
-     deallocate(HCV_free_tau)
-     deallocate(FGCV_free_tau)
-  
+ implicit none
+ call sf_stage_apply
 END SUBROUTINE Calculate_ShockAC3D_unsteady
 
 SUBROUTINE ShockRelation3D_unsteady_old

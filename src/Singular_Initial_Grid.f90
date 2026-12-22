@@ -55,8 +55,8 @@ subroutine Singular_Initial_Grid
   REAL( kind = rk )::xx_flateplate(1:Nx_flate)
   character(len=8)  :: date 
   character(len=10) :: time
-  real( kind = rk ), parameter :: a = 1.0d-3   ! Ê×Ïî·ÇÁã×îĞ¡Öµ£¨¿Éµ÷Õû£¬½¨Òé1e-3~1e-2£©
-  real( kind = rk ), parameter :: beta0 = 4.0d0  ! ÇúÂÊ¿ØÖÆ²ÎÊı£¨¿Éµ÷Õû£¬½¨Òé2.0~8.0£©
+  real( kind = rk ), parameter :: a = 1.0d-3   ! é¦–é¡¹éé›¶æœ€å°å€¼ï¼ˆå¯è°ƒæ•´ï¼Œå»ºè®®1e-3~1e-2ï¼‰
+  real( kind = rk ), parameter :: beta0 = 4.0d0  ! æ›²ç‡æ§åˆ¶å‚æ•°ï¼ˆå¯è°ƒæ•´ï¼Œå»ºè®®2.0~8.0ï¼‰
 
   ! Here we briefly describe the grid generation method
   ! This solver is used only for the grid in the x-y plane
@@ -605,8 +605,8 @@ function FunMyCase(beta,Ma,Gamma)
 !  REAL( kind = rk )::xx_flateplate(1:Nx_flate)
 !  character(len=8)  :: date 
 !  character(len=10) :: time
-!  real( kind = rk ), parameter :: a = 1.0d-3   ! Ê×Ïî·ÇÁã×îĞ¡Öµ£¨¿Éµ÷Õû£¬½¨Òé1e-3~1e-2£©
-!  real( kind = rk ), parameter :: beta0 = 4.d0  ! ÇúÂÊ¿ØÖÆ²ÎÊı£¨¿Éµ÷Õû£¬½¨Òé2.0~8.0£©
+!  real( kind = rk ), parameter :: a = 1.0d-3   ! é¦–é¡¹éé›¶æœ€å°å€¼ï¼ˆå¯è°ƒæ•´ï¼Œå»ºè®®1e-3~1e-2ï¼‰
+!  real( kind = rk ), parameter :: beta0 = 4.d0  ! æ›²ç‡æ§åˆ¶å‚æ•°ï¼ˆå¯è°ƒæ•´ï¼Œå»ºè®®2.0~8.0ï¼‰
 !  real( kind = rk ) :: scaled_xi, exp_term 
 !  real( kind = rk ), parameter :: aspect_ratio = 2.d0
 !  real( kind = rk ) :: norm_x,norm_y,norm_z,norm_val,temp_y,temp_z
@@ -710,7 +710,7 @@ function FunMyCase(beta,Ma,Gamma)
 !  ENDDO 
 !!!===========================================================================================|
 !!!                                                                                           |
-!!!                  Blunt Parabola 2D  £¨x = 1/(2*R) * y^2£©                                 |
+!!!                  Blunt Parabola 2D  ï¼ˆx = 1/(2*R) * y^2ï¼‰                                 |
 !!!                                                                                           |
 !!!==========================================================================================!|
 !  
@@ -817,14 +817,14 @@ function FunMyCase(beta,Ma,Gamma)
 !       norm_y = -cos(theta_p_rad)
 !       norm_z = 0.0_rk
 !       
-!       ! ¿¼ÂÇÖÜÏò½Ç¶È¦ÕµÄÓ°Ïì
-!       ! ½«·¨ÏòÁ¿´Ó¾Ö²¿×ø±êÏµ×ª»»µ½È«¾Ö×ø±êÏµ
+!       ! è€ƒè™‘å‘¨å‘è§’åº¦Ï†çš„å½±å“
+!       ! å°†æ³•å‘é‡ä»å±€éƒ¨åæ ‡ç³»è½¬æ¢åˆ°å…¨å±€åæ ‡ç³»
 !       temp_y = norm_y * cos(phi(kc_global)) - norm_z * sin(phi(kc_global))
 !       temp_z = norm_y * sin(phi(kc_global)) + norm_z * cos(phi(kc_global))
 !       norm_y = temp_y
 !       norm_z = temp_z
 !       
-!       ! ¿¼ÂÇz·½ÏòµÄÀ­ÉìĞ§Ó¦
+!       ! è€ƒè™‘zæ–¹å‘çš„æ‹‰ä¼¸æ•ˆåº”
 !       norm_z = norm_z / aspect_ratio
 !     endif         
 !         norm_val = sqrt(norm_x**2 + norm_y**2 + norm_z**2)
@@ -1017,8 +1017,8 @@ subroutine Hifire5b_Initial_Grid
   REAL( kind = rk )::xx_flateplate(1:Nx_flate)
   character(len=8)  :: date 
   character(len=10) :: time
-  real( kind = rk ), parameter :: a = 1.0d-3   ! Ê×Ïî·ÇÁã×îĞ¡Öµ£¨¿Éµ÷Õû£¬½¨Òé1e-3~1e-2£©
-  real( kind = rk ), parameter :: beta0 = 4.d0  ! ÇúÂÊ¿ØÖÆ²ÎÊı£¨¿Éµ÷Õû£¬½¨Òé2.0~8.0£©
+  real( kind = rk ), parameter :: a = 1.0d-3   ! é¦–é¡¹éé›¶æœ€å°å€¼ï¼ˆå¯è°ƒæ•´ï¼Œå»ºè®®1e-3~1e-2ï¼‰
+  real( kind = rk ), parameter :: beta0 = 4.d0  ! æ›²ç‡æ§åˆ¶å‚æ•°ï¼ˆå¯è°ƒæ•´ï¼Œå»ºè®®2.0~8.0ï¼‰
   real( kind = rk ) :: scaled_xi, exp_term 
   real( kind = rk ), parameter :: aspect_ratio = 2.d0
   real( kind = rk ) :: norm_x,norm_y,norm_z,norm_val,temp_y,temp_z
@@ -1122,7 +1122,7 @@ subroutine Hifire5b_Initial_Grid
   ENDDO 
 !!===========================================================================================|
 !!                                                                                           |
-!!                  Blunt Parabola 2D  £¨x = 1/(2*R) * y^2£©                                 |
+!!                  Blunt Parabola 2D  ï¼ˆx = 1/(2*R) * y^2ï¼‰                                 |
 !!                                                                                           |
 !!==========================================================================================!|
   
@@ -1206,12 +1206,12 @@ subroutine Hifire5b_Initial_Grid
     do ic = 1,nx_local
       ic_global = I_offset(npx) + ic - 1
       
-      ! ±íÃæ×ø±ê 
+      ! è¡¨é¢åæ ‡ 
       WallSX(ic,kc) = GWallSX(ic_global)
       WallSY(ic,kc) = GWallSY(ic_global)*cos(phi(kc_global))
       WallSZ(ic,kc) = GWallSY(ic_global)*sin(phi(kc_global))*aspect_ratio
  
-      ! ·¨ÏòÁ¿¼ÆËã 
+      ! æ³•å‘é‡è®¡ç®— 
       if (ic_global <= Nx_head) then
         norm_x = -(2.0_rk * (WallSX(ic,kc) - R_head) / (R_head * R_head))
         norm_y = -2.0_rk * WallSY(ic,kc) / (R_head * R_head)
@@ -1223,18 +1223,18 @@ subroutine Hifire5b_Initial_Grid
         temp_y = norm_y * cos(phi(kc_global)) - norm_z * sin(phi(kc_global))
         temp_z = norm_y * sin(phi(kc_global)) + norm_z * cos(phi(kc_global))
         norm_y = temp_y
-        norm_z = temp_z / aspect_ratio  ! ÖáÏòËõ·ÅĞŞÕı
+        norm_z = temp_z / aspect_ratio  ! è½´å‘ç¼©æ”¾ä¿®æ­£
       endif 
       
-      ! ·¨ÏòÁ¿¹éÒ»»¯
+      ! æ³•å‘é‡å½’ä¸€åŒ–
       norm_val = sqrt(norm_x**2 + norm_y**2 + norm_z**2)
       WallNormalX(ic,kc) = -norm_x/norm_val
       WallNormalY(ic,kc) = -norm_y/norm_val 
       WallNormalZ(ic,kc) = -norm_z/norm_val
  
       ! ************************************************ 
-      ! ¹Ø¼üĞŞÕı£º¼¤²¨¸ß¶ÈÖÜÏòµ÷Õû
-      ! ÒıÈëÍÖÔ²½ØÃæĞŞÕıÒò×Ó£¬Ê¹¼¤²¨ĞÎ×´Óë¼¸ºÎÆ¥Åä 
+      ! å…³é”®ä¿®æ­£ï¼šæ¿€æ³¢é«˜åº¦å‘¨å‘è°ƒæ•´
+      ! å¼•å…¥æ¤­åœ†æˆªé¢ä¿®æ­£å› å­ï¼Œä½¿æ¿€æ³¢å½¢çŠ¶ä¸å‡ ä½•åŒ¹é… 
       ! ************************************************
       !cos_phi = cos(phi(kc_global))
       !sin_phi = sin(phi(kc_global))
@@ -1245,12 +1245,12 @@ subroutine Hifire5b_Initial_Grid
     ENDDO
   ENDDO
  
-  ! --- ºóĞøÍ¨ĞÅºÍÍø¸ñÉú³É£¨±£³Ö²»±ä£© --- 
+  ! --- åç»­é€šä¿¡å’Œç½‘æ ¼ç”Ÿæˆï¼ˆä¿æŒä¸å˜ï¼‰ --- 
   CALL Parallel_Exchange_singularity_surface(WallSX,WallSX_total)
-  ! ... [ÆäËûÍ¨ĞÅµ÷ÓÃ] ...
+  ! ... [å…¶ä»–é€šä¿¡è°ƒç”¨] ...
   ShockV = 0.0_rk
   
-  ! Éú³ÉÈıÎ¬Íø¸ñµã 
+  ! ç”Ÿæˆä¸‰ç»´ç½‘æ ¼ç‚¹ 
   DO kc = 1-overLAP,nz_local+overLAP 
     DO jc = 1,Ny 
       DO ic = 1-overLAP,nx_local+overLAP
@@ -1439,8 +1439,8 @@ subroutine Elliptical_Initial_Grid
   REAL( kind = rk )::xx_flateplate(1:Nx_flate)
   character(len=8)  :: date 
   character(len=10) :: time
-  real( kind = rk ), parameter :: a = 1.0d-3   ! Ê×Ïî·ÇÁã×îĞ¡Öµ£¨¿Éµ÷Õû£¬½¨Òé1e-3~1e-2£©
-  real( kind = rk ), parameter :: beta0 = 4.d0  ! ÇúÂÊ¿ØÖÆ²ÎÊı£¨¿Éµ÷Õû£¬½¨Òé2.0~8.0£©
+  real( kind = rk ), parameter :: a = 1.0d-3   ! é¦–é¡¹éé›¶æœ€å°å€¼ï¼ˆå¯è°ƒæ•´ï¼Œå»ºè®®1e-3~1e-2ï¼‰
+  real( kind = rk ), parameter :: beta0 = 4.d0  ! æ›²ç‡æ§åˆ¶å‚æ•°ï¼ˆå¯è°ƒæ•´ï¼Œå»ºè®®2.0~8.0ï¼‰
   real( kind = rk ) :: scaled_xi, exp_term 
   real( kind = rk ), parameter :: aspect_ratio = 2.d0
   real( kind = rk ) :: norm_x,norm_y,norm_z,norm_val
@@ -1543,7 +1543,7 @@ subroutine Elliptical_Initial_Grid
   !ENDDO 
 !!===========================================================================================|
 !!                                                                                           |
-!!                  Blunt Parabola 2D  £¨x = 1/(2*R) * y^2£©                                 |
+!!                  Blunt Parabola 2D  ï¼ˆx = 1/(2*R) * y^2ï¼‰                                 |
 !!                                                                                           |
 !!==========================================================================================!|
   

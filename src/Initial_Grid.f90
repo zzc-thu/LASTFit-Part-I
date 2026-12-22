@@ -31,7 +31,6 @@ subroutine Initial_Grid
   REAL( kind = rk )::eta_ay,eta_by,Ytemp,eta
   ! Coefficients along xi directions
   REAL( kind = rk )::xi_ax,xi_bx,xi
-  REAL( kind = rk )::sxi(1:Nx_head_hf)
   REAL( kind = rk )::sxi_total(1:Nx_head)
   REAL( kind = rk )::theta_lcl
   REAL( kind = rk )::ds1,ds_uni,ds2
@@ -56,7 +55,6 @@ subroutine Initial_Grid
   ! The grid is generated to have a blunt cone shape
 
   ! Define the streamwise sxi
-  sxi          =  0.0_rk;
   sxi_total    =  0.0_rk;
   
   ! Global Wall Surface Coordinates (X,Y,Z)
@@ -99,21 +97,9 @@ subroutine Initial_Grid
    ENDDO
   !
   ! define the 
-  xi_ax      = ximax * xim / (ximax - 2.d0 * xim);
-  xi_bx      = 1.d0 + 2.d0 * xi_ax / ximax;
-  DO ic = 1,Nx_head_hf
-         xi = -1.d0 + 2.d0 * (ic - 1.d0)/(Nx_head_hf - 1.d0);
-    !sxi(ic) = (xi + 1.d0) / 2.d0;
-    sxi(ic) = xi_ax * ( 1.d0 + xi )/( xi_bx - xi );
-  ENDDO
-
-  DO ic = 1,Nx_head_hf
-    sxi_total(ic) = - sxi(Nx_head_hf + 1 - ic);
-  ENDDO
-
-  DO ic = Nx_head_hf + 1,Nx_head
-    sxi_total(ic) =   sxi(ic - Nx_head_hf + 1);
-  ENDDO
+  ! One signed global parameter prevents the old half-array overrun for
+  ! both odd and even head counts and preserves both physical endpoints.
+  call sf_symmetric_head(sxi_total,Nx_head,xim,ximax)
 
   !% the first part
   !==============================================================================|
@@ -132,7 +118,7 @@ subroutine Initial_Grid
   ENDDO
 !!===========================================================================================|
 !!                                                                                           |
-!!                  Blunt Parabola 2D  £¨x = 1/(2*R) * y^2£©                                 |
+!!                  Blunt Parabola 2D  ï¼ˆx = 1/(2*R) * y^2ï¼‰                                 |
 !!                                                                                           |
 !!==========================================================================================!|
   else if(Geometry_Type == 2)then
@@ -260,6 +246,13 @@ subroutine Initial_Grid
   Call Parallel_Exchange_Surface(WallSX)
   Call Parallel_Exchange_Surface(WallSY)
   Call Parallel_Exchange_Surface(WallSZ)
+  ! Z is an affine periodic coordinate, not a periodic scalar. Keep the
+  ! legacy physical spacing but unwrap all coordinate ghosts analytically.
+  do kc=1-overLAP,nz_local+overLAP
+    kc_global=K_offset(npz)+kc-1
+    WallSZ(:,kc)=Lz_start+real(kc_global-1,rk)*(Lz_end-Lz_start)/real(Nz-1,rk)
+  enddo
+
   Call Parallel_Exchange_Surface(WallNormalX)
   Call Parallel_Exchange_Surface(WallNormalY)
   ! The WallNormalZ is set to zero
@@ -286,7 +279,7 @@ subroutine Initial_Grid
   ! 
   call Parallel_Exchange(X_grid)
   call Parallel_Exchange(Y_grid)
-  call Parallel_Exchange(Z_grid)
+  ! Z_grid already contains the affine coordinate ghosts; do not wrap them.
   
   if(MyId == 0) then
    write(*,*)"Output the initial grid" 
@@ -353,6 +346,25 @@ subroutine Initial_Grid
   !endif
 
 end subroutine Initial_Grid
+
+subroutine sf_symmetric_head(s,n,cluster,extent)
+  implicit none
+  integer,intent(in)::n
+  real(8),intent(in)::cluster,extent
+  real(8),intent(out)::s(n)
+  real(8)::a,b,u,t
+  integer::i
+  if(n<2.or.cluster<=0.d0.or.2.d0*cluster>=extent)error stop 'Invalid symmetric head grid parameters'
+  a=extent*cluster/(extent-2.d0*cluster)
+  b=1.d0+2.d0*a/extent
+  do i=1,n
+    u=-1.d0+2.d0*real(i-1,8)/real(n-1,8)
+    t=-1.d0+2.d0*abs(u)
+    s(i)=sign(1.d0,u)*a*(1.d0+t)/(b-t)
+  enddo
+end subroutine sf_symmetric_head
+
+
 
 ! This subroutine calculate the local shock height 2D
 !SUBROUTINE Calculate_ShockHeight(shk_Height,WallSX, WallSY, WallNormalX, WallNormalY,delta, Rc, tan2)
@@ -438,3 +450,23 @@ end subroutine Initial_Grid
 !      FuncCase2 = Ma*Ma*(Gamma + cos(2*beta)) + 2.d0;
 !      FunMyCase = 2/tan(beta) * FuncCase1 / FuncCase2;
 !end function
+
+subroutine Initialize_Grid_For_Model
+  use SF_CFD_Global, only: ModelType
+  use MPI_Global, only: MyId, MPI_Abort, MPI_COMM_WORLD, ierr
+  implicit none
+
+  select case (ModelType)
+  case (1)
+    call Initial_Grid
+  case (2)
+    call Singular_Initial_Grid
+  case (3)
+    call Elliptical_Initial_Grid
+  case (4)
+    call Hifire5b_Initial_Grid
+  case default
+    if (MyId == 0) write(*,*) 'Unsupported ModelType:',ModelType
+    call MPI_Abort(MPI_COMM_WORLD,60,ierr)
+  end select
+end subroutine Initialize_Grid_For_Model

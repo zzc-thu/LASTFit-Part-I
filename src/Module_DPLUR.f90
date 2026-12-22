@@ -28,8 +28,34 @@ Module DPLUR
                                       & ShockAcdH,ShockAcdV,DT0,dUcons,dShockH,dShockV,UconsOld,ShockH_Old,ShockV_Old,ModelType
   
   implicit none
+  private :: sf_halo_surface,sf_halo_vector
+  external :: sf_halo_surface,sf_halo_vector
 
+  private :: hf_pole
 contains
+
+subroutine hf_pole
+  use SF_CFD_Global,only:Nz
+  use MPI_GLOBAL,only:MPI_comm_npx0,K_offset,MPI_DOUBLE_PRECISION,MPI_SUM
+  implicit none
+  real(rk) :: buf(5,Ny,Nz),ring(5,Ny,Nz)
+  integer :: k,g,j,ier
+  ! Map the entire positive split increment after scaling by the donor metric.
+  buf=0.d0
+  do k=1,nz_local
+    g=K_offset(npz)+k-1
+    do j=1,Ny
+      buf(:,j,g)=(ADU(:,1,j,k)+Rds_Xi(1,j,k)*DU(:,1,j,k))/jaco(1,j,k)
+    enddo
+  enddo
+  call MPI_ALLREDUCE(buf,ring,size(buf),MPI_DOUBLE_PRECISION,MPI_SUM,MPI_comm_npx0,ier)
+  do k=1,nz_local
+    g=K_offset(npz)+k-1
+    ADU(:,0,:,k)=ring(:,:,mod(g-1+Nz/2,Nz)+1)
+    DU(:,0,:,k)=0.d0
+    Rds_Xi(0,:,k)=0.d0
+  enddo
+end subroutine
 
 subroutine JacobiMatInv_CPG
   !===================================================================================!
@@ -892,7 +918,7 @@ subroutine AssemblingQuisi_TridiagSystem
         AcUmMat_Local(iVar) = 0.0_rk;
         ! 首先考虑激波加速表达式中R前面的系数
         DO jVar = 1, NumVar
-          AcUmMat_Local(iVar) = AcUmMat_Local(iVar) + CO_AC_UT(jVar,ic,kc) * DGhatDU(iVar,jVar,ic,jc-1,kc);
+          AcUmMat_Local(iVar) = AcUmMat_Local(iVar) + CO_AC_UT(jVar,ic,kc) * DGhatDU(jVar,iVar,ic,jc-1,kc);
         ENDDO
         ! 其次考虑dR/dU部分的系数 CO_JM * dRdU(Ny-1)
         AcUmMat_Local(iVar) = CO_JM * AcUmMat_Local(iVar);
@@ -903,7 +929,7 @@ subroutine AssemblingQuisi_TridiagSystem
          AcUsMat_Local(iVar) = - DIAG(ic,jc,kc) * CO_AC_UT(iVar,ic,kc);  ! 这里仅仅考虑对应的R变化部分
          !AcUsMat_Local(iVar) = AcUsMat_Local(iVar) - AsUs_P1(iVar,ic,kc) - AsUs_P3(iVar,ic,kc);
         DO jVar = 1, NumVar
-          AcUsMat_Local(iVar) = AcUsMat_Local(iVar) - CO_AC_UT(jVar,ic,kc) * DGhatDU(iVar,jVar,ic,jc,kc);
+          AcUsMat_Local(iVar) = AcUsMat_Local(iVar) - CO_AC_UT(jVar,ic,kc) * DGhatDU(jVar,iVar,ic,jc,kc);
           ! 后续是对应的Ny-1部分变量的修正
           AcUsMat_Local(iVar) = AcUsMat_Local(iVar) - AcUmMat_Local(jVar) * UMat_Local(jVar,iVar);  
         ENDDO
@@ -923,7 +949,7 @@ subroutine AssemblingQuisi_TridiagSystem
       ENDDO 
 
       ! 这里是对应的 dAs/dV位置处的下三角块矩阵对应的元素（就在对角阵上）
-      L_LUacD(ic,kc) = 1.0_rk / DT0 - ShockAcdV(ic,kc) - DT0 * L_LUacH(ic,kc);
+      L_LUacD(ic,kc) = 1.0_rk / DT0 - ShockAcdV(ic,kc) + DT0 * L_LUacH(ic,kc);
       DO iVar = 1, NumVar
         L_LUacD(ic,kc) = L_LUacD(ic,kc) &
                        &- L_LUacUm(iVar,ic,kc) * DRdV(iVar,ic,jc-1,kc) &
@@ -935,7 +961,7 @@ subroutine AssemblingQuisi_TridiagSystem
   
 end subroutine AssemblingQuisi_TridiagSystem
 
-subroutine DPLUR_Line_Solver
+subroutine DPLUR_Line_Solver()
   USE MPI_GLOBAL, only: Parallel_Exchange_NumVar, Parallel_Exchange_Surface
   USE FD5_Order,  only: Cal_Deri_SurfDxi_5th_ce,Cal_Deri_SurfDzeta_5th_ce
   implicit none
@@ -955,6 +981,7 @@ subroutine DPLUR_Line_Solver
   integer( kind = ik ):: info,dplur_iter
 
   call AssemblingQuisi_TridiagSystem
+  DU=0.d0; DH=0.d0; DV=0.d0
 
   DPLR_Loop: DO dplur_iter = 1, dplur_sub_iter
     
@@ -1071,7 +1098,7 @@ subroutine DPLUR_Line_Solver
         DO ic = 1, nx_local
           DO iVar = 1, NumVar
             DO kk = 1, NumVar
-              DU(iVar,ic,jc,kc) = DU(iVar,ic,jc,kc) - U_LUall(iVar,kk,ic,jc,kc) * DU(iVar,ic,jc+1,kc);
+              DU(iVar,ic,jc,kc) = DU(iVar,ic,jc,kc) - U_LUall(iVar,kk,ic,jc,kc) * DU(kk,ic,jc+1,kc);
             ENDDO
             ! DRDH和DRDV部分的影响
             DU(iVar,ic,jc,kc) = DU(iVar,ic,jc,kc) - DRDH(iVar,ic,jc,kc) * DH(ic,kc) &
@@ -1089,8 +1116,8 @@ subroutine DPLUR_Line_Solver
     ! 这里需要求解对应的DH_xi,DV_xi,DH_zeta,DV_zeta的值
     ! Here, we need to solve the corresponding DH_xi,DV_xi,DH_zeta,
     ! DV_zeta values
-    call Parallel_Exchange_Surface(DH)
-    call Parallel_Exchange_Surface(DV)
+    call sf_halo_surface(DH,nx_local,nz_local,overlap,1)
+    call sf_halo_surface(DV,nx_local,nz_local,overlap,1)
 
     call Cal_Deri_SurfDxi_5th_ce(DH_xi,DH)
     call Cal_Deri_SurfDxi_5th_ce(DV_xi,DV)
@@ -1137,21 +1164,26 @@ subroutine DPLUR_Line_Solver
     CALL Parallel_Exchange_NumVar(DU)
     CALL Parallel_Exchange_NumVar(ADU)
     CALL Parallel_Exchange_NumVar(CDU)
+    if(ModelType/=1.and.npx==0) call hf_pole
 
     ! 注意这些项是放在方程右端的，因此是dR/dU * DU的部分，而不是-dR/dU * DU的部分
     DO kc = 1, nz_local
       DO jc = 1, Ny-1
         DO ic = 1,nx_local
-          CO_IM = jaco(ic,jc,kc) / (2.d0 * jaco(ic-1,jc,kc));
+          if(ModelType/=1.and.npx==0.and.ic==1) then
+            CO_IM=.5d0*jaco(ic,jc,kc)
+          else
+            CO_IM = jaco(ic,jc,kc) / (2.d0 * jaco(ic-1,jc,kc));
+          endif
           CO_IP =-jaco(ic,jc,kc) / (2.d0 * jaco(ic+1,jc,kc));
           CO_KM = jaco(ic,jc,kc) / (2.d0 * jaco(ic,jc,kc-1));
           CO_KP =-jaco(ic,jc,kc) / (2.d0 * jaco(ic,jc,kc+1));
           ! 这里仅仅存储对应的增量部分
           DO iVar = 1, NumVar
-            DPLUR_RHS(iVar,ic,jc,kc) = CO_IM * (ADU(iVar,ic-1,jc,kc)   + Rds_Xi(ic-1,jc,  kc  )) * DU(iVar,ic-1,jc,  kc  ) &
-                                   & + CO_IP * (ADU(iVar,ic+1,jc,kc)   - Rds_Xi(ic+1,jc,  kc  )) * DU(iVar,ic+1,jc,  kc  ) &
-                                   & + CO_KM * (CDU(iVar,ic,  jc,kc-1) + Rds_Zeta(ic,jc  ,kc-1)) * DU(iVar,ic,  jc  ,kc-1) &
-                                   & + CO_KP * (CDU(iVar,ic,  jc,kc+1) - Rds_Zeta(ic,jc  ,kc-1)) * DU(iVar,ic,  jc  ,kc+1) &
+            DPLUR_RHS(iVar,ic,jc,kc) = CO_IM * (ADU(iVar,ic-1,jc,kc)   + Rds_Xi(ic-1,jc,  kc  ) * DU(iVar,ic-1,jc,  kc  )) &
+                                   & + CO_IP * (ADU(iVar,ic+1,jc,kc)   - Rds_Xi(ic+1,jc,  kc  ) * DU(iVar,ic+1,jc,  kc  )) &
+                                   & + CO_KM * (CDU(iVar,ic,  jc,kc-1) + Rds_Zeta(ic,jc  ,kc-1) * DU(iVar,ic,  jc  ,kc-1)) &
+                                   & + CO_KP * (CDU(iVar,ic,  jc,kc+1) - Rds_Zeta(ic,jc  ,kc+1) * DU(iVar,ic,  jc  ,kc+1)) &
                                    & + DRDHxi(iVar,ic,jc,kc) * DH_xi(ic,kc) &
                                    & + DRDHzeta(iVar,ic,jc,kc) * DH_zeta(ic,kc);
           ENDDO
@@ -1162,15 +1194,19 @@ subroutine DPLUR_Line_Solver
     DO kc = 1, nz_local
       jc = Ny
         DO ic = 1, nx_local
-          CO_IM = jaco(ic,jc,kc) / (2.d0 * jaco(ic-1,jc,kc));
+          if(ModelType/=1.and.npx==0.and.ic==1) then
+            CO_IM=.5d0*jaco(ic,jc,kc)
+          else
+            CO_IM = jaco(ic,jc,kc) / (2.d0 * jaco(ic-1,jc,kc));
+          endif
           CO_IP =-jaco(ic,jc,kc) / (2.d0 * jaco(ic+1,jc,kc));
           CO_KM = jaco(ic,jc,kc) / (2.d0 * jaco(ic,jc,kc-1));
           CO_KP =-jaco(ic,jc,kc) / (2.d0 * jaco(ic,jc,kc+1));
           DO iVar = 1, NumVar
-            DPLUR_RHS(iVar,ic,jc,kc) = CO_IM * (ADU(iVar,ic-1,jc,kc)   + Rds_Xi(ic-1,jc,  kc)) * DU(iVar,ic-1,jc,  kc  ) &
-                                   & + CO_IP * (ADU(iVar,ic+1,jc,kc)   - Rds_Xi(ic+1,jc,  kc)) * DU(iVar,ic+1,jc,  kc  ) &
-                                   & + CO_KM * (CDU(iVar,ic,  jc,kc-1) + Rds_Zeta(ic,jc,kc-1)) * DU(iVar,ic,  jc,  kc-1) &
-                                   & + CO_KP * (CDU(iVar,ic,  jc,kc+1) - Rds_Zeta(ic,jc,kc+1)) * DU(iVar,ic,  jc,  kc+1)
+            DPLUR_RHS(iVar,ic,jc,kc) = CO_IM * (ADU(iVar,ic-1,jc,kc)   + Rds_Xi(ic-1,jc,  kc) * DU(iVar,ic-1,jc,  kc  )) &
+                                   & + CO_IP * (ADU(iVar,ic+1,jc,kc)   - Rds_Xi(ic+1,jc,  kc) * DU(iVar,ic+1,jc,  kc  )) &
+                                   & + CO_KM * (CDU(iVar,ic,  jc,kc-1) + Rds_Zeta(ic,jc,kc-1) * DU(iVar,ic,  jc,  kc-1)) &
+                                   & + CO_KP * (CDU(iVar,ic,  jc,kc+1) - Rds_Zeta(ic,jc,kc+1) * DU(iVar,ic,  jc,  kc+1))
           ENDDO
         ENDDO
     ENDDO
@@ -1259,9 +1295,9 @@ subroutine Calculate_GeneralJacobian
    ! DH_IMDxi, DH_IMDeta, DH_IMDzeta
    ! DU_Deta 
 
-   call Parallel_Exchange_NumVar(F_IM)
-   call Parallel_Exchange_NumVar(G_IM)
-   call Parallel_Exchange_NumVar(H_IM)
+   call sf_halo_vector(F_IM,nx_local,Ny,nz_local,overlap,1)
+   call sf_halo_vector(G_IM,nx_local,Ny,nz_local,overlap,1)
+   call sf_halo_vector(H_IM,nx_local,Ny,nz_local,overlap,1)
    call Parallel_Exchange_NumVar(Ucons0)
 
    call Cal_Deri_Dxi_5th_ce_numvar(      DF_IMDxi,  F_IM)
@@ -1425,25 +1461,26 @@ subroutine Calculate_GeneralJacobian
      ENDDO
    ENDDO
    DO iVar = 1, NumVar
-     call Parallel_Exchange_Surface(ADUSDH(iVar,:,:))
+     ! Xi flux is odd across the pole. Its derivative w.r.t. H_xi is even.
+     call sf_halo_surface(ADUSDH(iVar,:,:),nx_local,nz_local,overlap,-1)
      call Parallel_Exchange_Surface(CDUSDH(iVar,:,:))
      !
      call Cal_Deri_SurfDxi_5th_ce(  ADUSDH_xi(iVar,:,:),  ADUSDH(iVar,:,:))
      call Cal_Deri_SurfDzeta_5th_ce(CDUSDH_zeta(iVar,:,:),CDUSDH(iVar,:,:))
 
-     call Parallel_Exchange_Surface(ADUSDHxi(iVar,:,:))
+     call sf_halo_surface(ADUSDHxi(iVar,:,:),nx_local,nz_local,overlap,1)
      call Parallel_Exchange_Surface(CDUSDHxi(iVar,:,:))
 
      call Cal_Deri_SurfDxi_5th_ce(  ADUSDHxi_xi(iVar,:,:),  ADUSDHxi(iVar,:,:))
      call Cal_Deri_SurfDzeta_5th_ce(CDUSDHxi_zeta(iVar,:,:),CDUSDHxi(iVar,:,:))
 
-     call Parallel_Exchange_Surface(ADUSDHzeta(iVar,:,:))
+     call sf_halo_surface(ADUSDHzeta(iVar,:,:),nx_local,nz_local,overlap,-1)
      call Parallel_Exchange_Surface(CDUSDHzeta(iVar,:,:))
 
      call Cal_Deri_SurfDxi_5th_ce(  ADUSDHzeta_xi(iVar,:,:),  ADUSDHzeta(iVar,:,:))
      call Cal_Deri_SurfDzeta_5th_ce(CDUSDHzeta_zeta(iVar,:,:),CDUSDHzeta(iVar,:,:))
      
-     call Parallel_Exchange_Surface(ADUSDV(iVar,:,:))
+     call sf_halo_surface(ADUSDV(iVar,:,:),nx_local,nz_local,overlap,-1)
      call Parallel_Exchange_Surface(CDUSDV(iVar,:,:))
 
       call Cal_Deri_SurfDxi_5th_ce(  ADUSDV_xi(iVar,:,:),  ADUSDV(iVar,:,:))
@@ -1509,8 +1546,25 @@ subroutine Calculate_GeneralJacobian
 
 end subroutine Calculate_GeneralJacobian
 
-subroutine DPLUR_Solver
+subroutine prepare_dplur
   use SFitting, only:Calculate_ShockAC3D_Implicit
+  use SF_CFD_Global, only: pole_nz=>Nz
+  implicit none
+  if(ModelType/=1.and.mod(pole_nz,2)/=0) error stop 'DPLUR pole requires even Nz'
+  ! Legacy analytic derivatives are approximate line-matrix coefficients only.
+  ! Populate them, then restore conservative geometry and physical caches.
+  if(ModelType == 1)then
+    call Calculate_Jaco_Implicit
+  else
+    call Singular_Calculate_Jaco_Implicit
+  endif
+  ! The first step for a DPLUR iteration is to calculate the flux 
+  call Calculate_Flux                 ! Calculate the dUcons0
+  call Calculate_ShockAC3D_Implicit   ! Calculate the ShockAC
+  
+end subroutine prepare_dplur
+
+subroutine DPLUR_Solver
   implicit none
   ! This subroutine is used to calculate the whole process of a DPLUR iteration
   ! Although we solve the normal joint equation in DPLUR, the xi and zeta directions are weakly coupled
@@ -1521,10 +1575,7 @@ subroutine DPLUR_Solver
     ShockH_old= ShockH;
     ShockV_old= ShockV;
 
-  ! The first step for a DPLUR iteration is to calculate the flux 
-  call Calculate_Flux                 ! Calculate the dUcons0
-  call Calculate_ShockAC3D_Implicit   ! Calculate the ShockAC
-  
+  call prepare_dplur
   ! The second step is to form the matrix and solve the tridiagonal system
   call DPLUR_Line_Solver
 
@@ -1536,16 +1587,9 @@ subroutine DPLUR_Solver
   ShockH = ShockH_old + dShockH;
   ShockV = ShockV_old + dShockV;
 
-  ! Here we recalculate the Jacobian matrix again
-  if(ModelType == 1) then
-    call Calculate_Jaco_Implicit  
-  else    
-    call Singular_Calculate_Jaco_Implicit
-  endif
-  
-  
-  call Update_Variables
-   
+  ! Never leave legacy analytic metrics active at the accepted state.
+  call Calculate_Flux
+
 end subroutine DPLUR_Solver
 
 END Module DPLUR

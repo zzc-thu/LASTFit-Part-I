@@ -9,7 +9,7 @@ Module SF_LNS
                  & WallNormalXdxi,WallNormalYdxi,WallNormalZdxi,&
                  & WallNormalXdzeta,WallNormalYdzeta,WallNormalZdzeta,&    
                  & Heta,Hetadxi,Hetadeta,Hetadzeta,&
-                 & dUcons0,shockAc,Nx,LNS_start
+                 & dUcons0,shockAc,Nx,Nz,LNS_start
    use SF_CFD_Global,         only: LNS_CVp0,LNS_CVp1,LNS_CVp2,LNS_CVp3,LNS_CVp4,&
                                   & LNS_ShockHp0,LNS_ShockHp1,LNS_ShockHp2,LNS_ShockHp3,LNS_ShockHp4,&
                                   & LNS_ShockVp0,LNS_ShockVp1,LNS_ShockVp2,LNS_ShockVp3,LNS_ShockVp4,&
@@ -30,188 +30,83 @@ Module SF_LNS
    
    use MPI_GLOBAL,            only: MyId,NumProcess,Parallel_Exchange,Parallel_Exchange_NumVar,&
                                   & Parallel_Exchange_Surface,ierr,MPI_COMM_WORLD,Parallel_Exchange_interp
-   use OutputParaView,        only: output_LNSResults
+   use OutputParaView,        only: output_LNSResults,output_phase_vtk
    use SFitting,              only: ShockRelation3D_per,ShockRelation3D,ShockRelation3D_per0
    use grid_distribution,     only: GridDistributions
+   use Transient_Checkpoint,  only: restore_transient_checkpoint,write_transient_checkpoint
    implicit none
 
+  abstract interface
+    subroutine lns_vector_rhs(n,t,y,f)
+      import rk
+      integer,intent(in)::n
+      real(rk),intent(in)::t,y(n)
+      real(rk),intent(out)::f(n)
+    end subroutine
+  end interface
   contains
 
-  subroutine LNS_Solver
-#ifdef LNS_FPE_CHECK
-    use, intrinsic :: ieee_arithmetic, only: ieee_set_halting_mode, ieee_invalid, ieee_divide_by_zero, ieee_overflow
-#endif
+  subroutine LNS_Solver(time_origin,phase_locked)
+    use MPI_Global, only: MPI_Wtime
+    use Monitor, only: open_transient_timing,write_transient_timing
+    use Monitor, only: phase_sampling_window,start_phase_sampling,phase_sample_due,finish_phase_sampling
+    use SF_CFD_Global, only: Phase_Sample_Periods
+
     implicit none
     integer( kind = ik ):: LNS_Steps,ic,jc,kc
+    real(rk), intent(in) :: time_origin
+    logical, intent(in) :: phase_locked
+    real(rk) :: step_started
+    integer :: timing_unit
+    integer(ik) :: samples_written,finished_step
+    logical :: save_sample
+    real(rk) :: display_cfl
+    type(phase_sampling_window) :: periodic_window
    
     ! read ShockH and ShockV and Ucons0 from the previous NS simulation
     call ReadSteadyState
-#ifdef LNS_FPE_CHECK
-    call ieee_set_halting_mode(ieee_invalid,.true.)
-    call ieee_set_halting_mode(ieee_divide_by_zero,.true.)
-    call ieee_set_halting_mode(ieee_overflow,.true.)
-#endif
+    call calculate_lns_base_cfl(display_cfl)
 
-    IF(IF_Continue_LNS == 1)then
-       call Check_LNS_Metadata
-       call READ_LNS_RESULTS
-       call Check_LNS_State(LNS_CVp1,LNS_ShockHp1,LNS_ShockVp1,0)
-       call Check_LNS_State(LNS_CVp2,LNS_ShockHp2,LNS_ShockVp2,0)
-       call Check_LNS_State(LNS_CVp3,LNS_ShockHp3,LNS_ShockVp3,0)
-       call Check_LNS_State(LNS_CVp4,LNS_ShockHp4,LNS_ShockVp4,0)
-        
-    else    
-    
-       LNS_Steps = 0;
-       
-       call Calculate_freestream(LNS_Steps)
-       
-       call LNS_BC_update(LNS_ShockHp0,LNS_ShockVp0,LNS_Steps) 
-       
-       LNS_CVp4     = LNS_CVp0
-       LNS_ShockHp4 = LNS_ShockHp0
-       LNS_ShockVp4 = LNS_ShockVp0
-       
-       ucons0 = ucons0_steady + lns_cvp4
-       shockh = shockh_steady + lns_shockhp4
-       shockv = shockv_steady + lns_shockvp4
-       shockNormalx = shockNormalx_steady + shocknormalxd
-       shockNormaly = shockNormaly_steady + shocknormalyd
-       shockNormalz = shockNormalz_steady + shocknormalzd
-       shockXtau    = shockXtau_steady    + shockxtaud
-       
-  do kc = 1-overLAP,nz_local+overLAP
-    do jc = 1,Ny
-      do ic = 1-overLAP,nx_local+overLAP
-        X_grid(ic,jc,kc) = WallSx(ic,kc) + WallNormalX(ic,kc) * ShockH(ic,kc) * Heta(ic,jc,kc);
-      end do
-    end do
-  end do
- 
-       LNS_Steps = 1;
-       call Calculate_freestream(LNS_Steps)
+    if(IF_Continue_LNS == 1)then
+      call restore_transient_checkpoint(LNS_start)
+    else
+      LNS_start=1
+    endif
+    call start_phase_sampling(periodic_window,phase_locked,LNS_dt,LNS_start,'LNSResults')
+    if(IF_Continue_LNS == 1)then
+      call READ_LNS_RESULTS
+      call open_transient_timing('lns',LNS_start,LNS_Steps_Max,timing_unit)
+    else
+      call open_transient_timing('lns',1_ik,LNS_Steps_Max,timing_unit)
+      call Calculate_freestream(0)
+      call LNS_BC_update(LNS_ShockHp0,LNS_ShockVp0,0)
+      call lns_sync_physical_state
+      LNS_CVp4=LNS_CVp0; LNS_ShockHp4=LNS_ShockHp0; LNS_ShockVp4=LNS_ShockVp0
+      ! Three classical RK4 steps provide fourth-order starting histories.
+      do LNS_Steps=1,min(3,LNS_Steps_Max)
+        step_started=MPI_Wtime()
+        call lns_startup_step(LNS_Steps)
+        select case(LNS_Steps)
+        case(1)
+          LNS_CVp3=LNS_CVp0; LNS_ShockHp3=LNS_ShockHp0; LNS_ShockVp3=LNS_ShockVp0
+        case(2)
+          LNS_CVp2=LNS_CVp0; LNS_ShockHp2=LNS_ShockHp0; LNS_ShockVp2=LNS_ShockVp0
+        case(3)
+          LNS_CVp1=LNS_CVp0; LNS_ShockHp1=LNS_ShockHp0; LNS_ShockVp1=LNS_ShockVp0
+          if(LNS_Steps_Max==3)call OutputLNS_Results(LNS_Steps,.false.)
+        end select
+        call write_transient_timing(timing_unit,LNS_Steps,LNS_Steps*LNS_dt,LNS_dt,step_started,time_origin)
+        call write_lns_startup_screen(LNS_Steps,display_cfl,time_origin)
+      enddo
+      LNS_start=4
+    endif
 
-       call LNS_Solver_RHS(LNS_CVp4,LNS_ShockHp4,LNS_ShockVp4,Rd,ShockAcd,shockAc,LNS_Steps,shocknormalxd,shocknormalyd,shocknormalzd,shockXtaud)
-       ! Update the solution      
-           
-       LNS_CVp0     = LNS_CVp4     + Rd * LNS_dt
-       LNS_ShockVp3 = LNS_ShockVp4 + ShockAcd * LNS_dt
-       LNS_ShockHp3 = LNS_ShockHp4 + LNS_ShockVp4 * LNS_dt
-
-       !write(*,*)shockacd(:,1)
-       call LNS_BC_update(LNS_ShockHp3,LNS_ShockVp3,LNS_Steps)
-   
-       !write(*,*),'LNS_ShockVp3',LNS_ShockVp3(:,1)
-        !output the linear solution
-         LNS_CVp3 = LNS_CVp0
-      
-       Ucons0 = Ucons0_steady + LNS_CVp3
-       shockH = shockH_steady + LNS_shockHp3
-       shockV = shockV_steady + LNS_shockVp3
-       shockNormalx = shockNormalx_steady + shocknormalxd
-       shockNormaly = shockNormaly_steady + shocknormalyd
-       shockNormalz = shockNormalz_steady + shocknormalzd      
-       shockXtau    = shockXtau_steady    + shockxtaud
-       
-  do kc = 1-overLAP,nz_local+overLAP
-    do jc = 1,Ny
-      do ic = 1-overLAP,nx_local+overLAP
-        X_grid(ic,jc,kc) = WallSx(ic,kc) + WallNormalX(ic,kc) * ShockH(ic,kc) * Heta(ic,jc,kc);
-      end do
-    end do
-  end do
-       
-       
-       LNS_Steps = 2;
-       ! 2nd Adams-Bashforth method
-       !====The second step for using n-1,n-2,to obtain n
-       call Calculate_freestream(LNS_Steps)       
-       
-       AB_Sum_CVp0 = 1.5d0 * LNS_CVp3     - 0.5d0 * LNS_CVp4
-       AB_Sum_SHp0 = 1.5d0 * LNS_ShockHp3 - 0.5d0 * LNS_ShockHp4
-       AB_Sum_SVp0 = 1.5d0 * LNS_ShockVp3 - 0.5d0 * LNS_ShockVp4
-
-       
-       call LNS_Solver_RHS(AB_Sum_CVp0,AB_Sum_SHp0,AB_Sum_SVp0,Rd,ShockAcd,shockAc,LNS_Steps,shocknormalxd,shocknormalyd,shocknormalzd,shockXtaud)
-       
-        ! Update the solution 
-     
-       LNS_CVp0     = LNS_CVp3     + Rd * LNS_dt
-       LNS_ShockVp2 = LNS_ShockVp3 + ShockAcd * LNS_dt
-       LNS_ShockHp2 = LNS_ShockHp3 + LNS_ShockVp3 * LNS_dt
-       
-       call LNS_BC_update(LNS_ShockHp2,LNS_ShockVp2,LNS_Steps)
-       !write(*,*),'LNS_ShockHp2',LNS_ShockHp2(:,1)
-       !write(*,*),'LNS_ShockVp2',LNS_ShockVp2(:,1)
-         LNS_CVp2 = LNS_CVp0
-       
-       Ucons0 = Ucons0_steady + LNS_CVp2  
-       shockH = shockH_steady + LNS_shockHp2
-       shockV = shockV_steady + LNS_shockVp2
-       shockNormalx = shockNormalx_steady + shocknormalxd
-       shockNormaly = shockNormaly_steady + shocknormalyd
-       shockNormalz = shockNormalz_steady + shocknormalzd  
-       shockXtau    = shockXtau_steady    + shockxtaud
-       
-  do kc = 1-overLAP,nz_local+overLAP
-    do jc = 1,Ny
-      do ic = 1-overLAP,nx_local+overLAP
-        X_grid(ic,jc,kc) = WallSx(ic,kc) + WallNormalX(ic,kc) * ShockH(ic,kc) * Heta(ic,jc,kc);
-      end do
-    end do
-  end do
-     
-      LNS_Steps = 3;
-   !    3rd Adams-Bashforth method
-       call Calculate_freestream(LNS_Steps)
-
-       AB_Sum_CVp0 = 23.d0/12.d0 * LNS_CVp2     - 4.0d0/3.d0 * LNS_CVp3     + 5.d0/12.d0 * LNS_CVp4
-       AB_Sum_SHp0 = 23.d0/12.d0 * LNS_ShockHp2 - 4.0d0/3.d0 * LNS_ShockHp3 + 5.d0/12.d0 * LNS_ShockHp4
-       AB_Sum_SVp0 = 23.d0/12.d0 * LNS_ShockVp2 - 4.0d0/3.d0 * LNS_ShockVp3 + 5.d0/12.d0 * LNS_ShockVp4
-       
-       call LNS_Solver_RHS(AB_Sum_CVp0,AB_Sum_SHp0,AB_Sum_SVp0,Rd,ShockAcd,shockAc,LNS_Steps,shocknormalxd,shocknormalyd,shocknormalzd,shockXtaud)
-       
-        ! Update the solution 
-       LNS_CVp0     = LNS_CVp2     + Rd * LNS_dt
-       LNS_ShockVp1 = LNS_ShockVp2 + ShockAcd * LNS_dt
-       LNS_ShockHp1 = LNS_ShockHp2 + LNS_ShockVp2  * LNS_dt
-        
-       call LNS_BC_Update(LNS_ShockHp1,LNS_ShockVp1,LNS_Steps) 
-
-        LNS_CVp1 = LNS_CVp0    
-       
-       Ucons0 = Ucons0_steady + LNS_CVp1
-       shockH = shockH_steady + LNS_shockHp1
-       shockV = shockV_steady + LNS_shockVp1
-       shockNormalx = shockNormalx_steady + shocknormalxd
-       shockNormaly = shockNormaly_steady + shocknormalyd
-       shockNormalz = shockNormalz_steady + shocknormalzd
-       shockXtau    = shockXtau_steady    + shockxtaud
-       
-  do kc = 1-overLAP,nz_local+overLAP
-    do jc = 1,Ny
-      do ic = 1-overLAP,nx_local+overLAP
-        X_grid(ic,jc,kc) = WallSx(ic,kc) + WallNormalX(ic,kc) * ShockH(ic,kc) * Heta(ic,jc,kc);
-      end do
-    end do
-  end do
-        !output the linear solution
-        !call OutputLNS_Results(LNS_Steps)
-    ENDIF     
-    
-    !write(*,*),'U_pert(1,:,1)',U_pert(1,:,1) 
-    IF(IF_Continue_LNS == 1)then   
-    if(MyId == 0 ) write(*,*)"Readind Iteration Number"
-      open(113,file='LNSResults/IterationNumber.dat',form='unformatted',status='old')
-      read(113)LNS_start
-      close(113) 
-     else
-      LNS_start = 4;
-     endif
-     
+     samples_written=0
+     finished_step=LNS_start-1
      DO LNS_Steps = LNS_start, LNS_Steps_Max
+       step_started=MPI_Wtime()
         !====The fourth step for using n-1,n-2,n-3,n-4,to obtain n
-       call Calculate_freestream(LNS_Steps)
+       call Calculate_freestream(LNS_Steps-1,ab_order=4)
 
        AB_Sum_CVp0 = 55.d0/24.d0 * LNS_CVp1     - 59.d0/24.d0 * LNS_CVp2     + 37.d0/24.d0 * LNS_CVp3     - 3.d0/8.d0 * LNS_CVp4
        AB_Sum_SHp0 = 55.d0/24.d0 * LNS_ShockHp1 - 59.d0/24.d0 * LNS_ShockHp2 + 37.d0/24.d0 * LNS_ShockHp3 - 3.d0/8.d0 * LNS_ShockHp4
@@ -224,25 +119,12 @@ Module SF_LNS
        
        LNS_CVp0     = LNS_CVp1     + Rd * LNS_dt
        LNS_ShockVp0 = LNS_ShockVp1 + ShockAcd * LNS_dt
-       LNS_ShockHp0 = LNS_ShockHp1 + LNS_ShockVp1  * LNS_dt
+       LNS_ShockHp0 = LNS_ShockHp1 + AB_Sum_SVp0 * LNS_dt
        
-       call LNS_BC_Update(LNS_ShockHp0,LNS_ShockVp0,LNS_Steps) 
-         
-       Ucons0 = Ucons0_steady + LNS_CVp0
-       shockH = shockH_steady + LNS_shockHp0
-       shockV = shockV_steady + LNS_shockVp0
-       shockNormalx = shockNormalx_steady + shocknormalxd
-       shockNormaly = shockNormaly_steady + shocknormalyd
-       shockNormalz = shockNormalz_steady + shocknormalzd       
-       shockXtau    = shockXtau_steady    + shockxtaud
-       
-  do kc = 1-overLAP,nz_local+overLAP
-    do jc = 1,Ny
-      do ic = 1-overLAP,nx_local+overLAP
-        X_grid(ic,jc,kc) = WallSx(ic,kc) + WallNormalX(ic,kc) * ShockH(ic,kc) * Heta(ic,jc,kc);
-      end do
-    end do
-  end do
+       ! The BC projection belongs to the new time, not the AB-weighted force.
+       call Calculate_freestream(LNS_Steps)
+       call LNS_BC_Update(LNS_ShockHp0,LNS_ShockVp0,LNS_Steps)
+       call lns_sync_physical_state
        ! Update the fields for 1,2,3,4
         LNS_CVp4 = LNS_CVp3
         LNS_ShockHp4 = LNS_ShockHp3
@@ -261,9 +143,9 @@ Module SF_LNS
         LNS_ShockVp1 = LNS_ShockVp0     
         
     
-    do ic = 1, nx_local
+    do ic = 1-overLap, nx_local+overLap
         do jc = 1, Ny
-            do kc = 1, nz_local
+            do kc = 1-overLap, nz_local+overLap
                 call CVtoU_pert(Rho0(ic,jc,kc),U0(ic,jc,kc),V0(ic,jc,kc),W0(ic,jc,kc),P0(ic,jc,kc),LNS_CVp0(1:NumVar,ic,jc,kc),&
                              &   Rho_pert(ic,jc,kc), U_pert(ic,jc,kc), V_pert(ic,jc,kc), W_pert(ic,jc,kc), P_pert(ic,jc,kc))
                 !T_pert(ic,jc,kc) = (Gamma * Mach_Ref * Mach_Ref *( P0(ic,jc,kc)+ P_pert(ic,jc,kc)) - Rho_pert(ic,jc,kc) * T0(ic,jc,kc)- Rho0(ic,jc,kc) * T0(ic,jc,kc)) / Rho0(ic,jc,kc)
@@ -272,23 +154,76 @@ Module SF_LNS
         enddo
     enddo        
         !write(*,*),'U_pert(1,:,1)',U_pert(1,:,1) 
-        if(mod(LNS_Steps,StepsOutputScreen) == 0) then
-          if (MyId == 0) then
-          write(*,*)"LNS_Steps =",LNS_Steps
-          
-          write(*,*)"Total time =",LNS_Steps*LNS_dt 
-          endif
-        endif
+        call write_lns_screen(LNS_Steps,display_cfl,time_origin,Rd,AB_Sum_SVp0,ShockAcd)
         
         !output the linear solution
+        save_sample=phase_sample_due(periodic_window,LNS_Steps,P_pert,T_pert,LNS_ShockVp0)
         if(mod(LNS_Steps,StepsWriteData) == 0) then
-            
-        call OutputLNS_Results(LNS_Steps)
+          if(phase_locked.and.save_sample)then
+            call write_regular_lns_sample(LNS_Steps)
+            samples_written=samples_written+1
+            OutputFileNo=OutputFileNo+1
+          endif
+          call OutputLNS_Results(LNS_Steps,save_sample.and..not.phase_locked)
+        else if(LNS_Steps==LNS_Steps_Max)then
+          call OutputLNS_Results(LNS_Steps,.false.)
         endif
-        !stop
+        call write_transient_timing(timing_unit,LNS_Steps,LNS_Steps*LNS_dt,LNS_dt,step_started,time_origin)
+        finished_step=LNS_Steps
+        if(samples_written==32_ik*Phase_Sample_Periods)exit
      ENDDO
+     call finish_phase_sampling(periodic_window,finished_step)
+     if(MyId==0)close(timing_unit)
      
   end subroutine LNS_Solver
+
+  subroutine write_lns_startup_screen(step,display_cfl,time_origin)
+    use Monitor, only: Write_Brief_Information
+    integer(ik), intent(in) :: step
+    real(rk), intent(in) :: display_cfl,time_origin
+    if (mod(step,StepsOutputScreen)/=0) then
+      call Write_Brief_Information(step,display_cfl,LNS_dt,[0.d0,0.d0,0.d0,0.d0],time_origin)
+      return
+    endif
+    select case(step)
+    case(1)
+      call write_lns_screen(step,display_cfl,time_origin,LNS_CVp3-LNS_CVp4, &
+           LNS_ShockHp3-LNS_ShockHp4,LNS_ShockVp3-LNS_ShockVp4,1.d0)
+    case(2)
+      call write_lns_screen(step,display_cfl,time_origin,LNS_CVp2-LNS_CVp3, &
+           LNS_ShockHp2-LNS_ShockHp3,LNS_ShockVp2-LNS_ShockVp3,1.d0)
+    case(3)
+      call write_lns_screen(step,display_cfl,time_origin,LNS_CVp1-LNS_CVp2, &
+           LNS_ShockHp1-LNS_ShockHp2,LNS_ShockVp1-LNS_ShockVp2,1.d0)
+    end select
+  end subroutine write_lns_startup_screen
+
+  subroutine write_lns_screen(step,display_cfl,time_origin,flow,shock_h,shock_v,scale_override)
+    use MPI_Global, only: MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ierr
+    use Monitor, only: Write_Brief_Information
+    integer(ik), intent(in) :: step
+    real(rk), intent(in) :: display_cfl,time_origin
+    real(rk), intent(in) :: flow(NumVar,1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap)
+    real(rk), intent(in) :: shock_h(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
+    real(rk), intent(in) :: shock_v(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
+    real(rk), optional, intent(in) :: scale_override
+    real(rk) :: local(4),totals(4),scale
+
+    totals=0.d0
+    if (mod(step,StepsOutputScreen)==0) then
+      scale=LNS_dt
+      if (present(scale_override)) scale=scale_override
+      local(1)=sum(abs(flow(1,1:nx_local,2:Ny-1,1:nz_local)))
+      local(2)=sum(abs(flow(5,1:nx_local,2:Ny-1,1:nz_local)))
+      local(3)=sum(shock_h(1:nx_local,1:nz_local)**2)
+      local(4)=sum(shock_v(1:nx_local,1:nz_local)**2)
+      call MPI_Allreduce(local,totals,4,MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ierr)
+      totals(1:2)=scale*totals(1:2)/(real(Nx,rk)*(Ny-2)*Nz)
+      totals(3:4)=scale*sqrt(totals(3:4)/(real(Nx,rk)*Nz))
+    endif
+    call Write_Brief_Information(step,display_cfl,LNS_dt,totals,time_origin)
+  end subroutine write_lns_screen
+
 
   ! 这里是一个对于计算线化SF_NS方程右端项的一个封装
   ! 主要是为了方便调用,这里直接给出对应的线化input的output
@@ -316,66 +251,23 @@ Module SF_LNS
     shockAc_local = 0.0_rk
     shockAcd_local = 0.0_rk
 
-     ! Primal arguments are the unforced base; forcing belongs to the tangent.
-     call COMPLETEFLUX_UN_D(Ucons0_steady,ucons0d_local,shockH_steady,shockHd_local,shockV_steady,shockVd_local,&
-                        &Rho_inf+0.d0*Rho_free,Rho_free-Rho_inf,U_inf+0.d0*U_free,U_free-U_inf,&
-                        &V_inf+0.d0*V_free,V_free-V_inf,W_inf+0.d0*W_free,W_free-W_inf,&
-                        &P_inf+0.d0*P_free,P_free-P_inf,&
-                        &0.d0*Rho_pert_tau,Rho_pert_tau,0.d0*U_pert_tau,U_pert_tau,&
-                        &0.d0*V_pert_tau,V_pert_tau,0.d0*W_pert_tau,W_pert_tau,&
-                        &0.d0*P_pert_tau,P_pert_tau,nx_local,Ny,nz_local,overLap,&
-                        &Gamma,Mach_Ref,Re_Ref,Csthlnd_Ref,Pr_Ref,LaxFriSmall,&
-                        &Finv_inf,Ginv_inf,Hinv_inf,CV_inf,WallSX,WallSY,WallSZ,&
-                        &WallSXdxi,WallSYdxi,WallSZdxi,WallSXdzeta,WallSYdzeta,WallSZdzeta,&
-                        &Wallnormalx,Wallnormaly,Wallnormalz,&
-                        &WallNormalXdxi,WallNormalYdxi,WallNormalZdxi,WallNormalXdzeta,WallNormalYdzeta,WallNormalZdzeta,&    
-                        &Heta,Hetadxi,Hetadeta,Hetadzeta,&
-                        &R_local,Rd_local,shockAc_local,shockAcd_local,&
-                        &shocknormalxd_local,shocknormalyd_local,shocknormalzd_local,shockXtaud_local)
-    call Check_LNS_State(Rd_local,shockAcd_local,shockAc_local,Iter)
-    
-    !call completeflux_d_mpi(ucons0_steady, ucons0d_local, shockh_steady, shockhd_local, shockv_steady, &
-    !& shockvd_local, nx_local, ny, nz_local, overlap, gamma, mach_ref, &
-    !& re_ref, csthlnd_ref, pr_ref, laxfrismall, finv_inf, ginv_inf, hinv_inf&
-    !& , cv_inf, wallsx, wallsy, wallsz, wallsxdxi, wallsydxi, wallszdxi, &
-    !& wallsxdzeta, wallsydzeta, wallszdzeta, wallnormalx, wallnormaly, &
-    !& wallnormalz, wallnormalxdxi, wallnormalydxi, wallnormalzdxi, &
-    !& wallnormalxdzeta, wallnormalydzeta, wallnormalzdzeta, heta, hetadxi, &
-    !& hetadeta, hetadzeta, r_local, rd_local, shockac_local, shockacd_local) 
-      
+    block
+      real(rk)::qproject(NumVar,1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap)
+      call sf_tangent_stage(ucons0d_local,shockHd_local,shockvd_local,R_local,Rd_local, &
+        shockAc_local,shockAcd_local,shocknormalxd_local,shocknormalyd_local,shocknormalzd_local,shockXtaud_local,qproject)
+    end block
+
   end subroutine LNS_Solver_RHS
 
   
-  subroutine LNS_shockBC(shockHd_local,shockvd_local,sRhod_local,sUd_local,sVd_local,sWd_local,sPd_local,sTd_local)
-    implicit none
-    
-    real( kind = rk ), dimension(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap), intent(in) :: shockHd_local,shockvd_local
-    real( kind = rk ), dimension(1-overlap:nx_local+overlap,1:Ny,1-overlap:nz_local+overlap),intent(out):: sRhod_local,sUd_local,sVd_local,sWd_local,sPd_local,sTd_local
-    real (kind = rk ), dimension(1-overlap:nx_local+overlap,1:Ny,1-overlap:nz_local+overlap) :: sRho_local,sU_local,sV_local,sW_local,sP_local,sT_local
-     
-    call LINEARIZED_SHOCKBC_D(shockh_steady, shockhd_local, shockv_steady, shockvd_local, &
-                            & Rho_inf+0.d0*Rho_free,Rho_free-Rho_inf,U_inf+0.d0*U_free,U_free-U_inf,&
-                            & V_inf+0.d0*V_free,V_free-V_inf,W_inf+0.d0*W_free,W_free-W_inf,&
-                            & P_inf+0.d0*P_free,P_free-P_inf,nx_local, ny, nz_local, overlap, gamma, mach_ref, re_ref,&
-                            & wallsx, wallsy, wallsz, k_infty, epsilon, pert_type, wallsxdxi, wallsydxi, &
-                            & wallszdxi, wallsxdzeta, wallsydzeta, wallszdzeta, wallnormalx, &
-                            & wallnormaly, wallnormalz, wallnormalxdxi, wallnormalydxi, &
-                            & wallnormalzdxi, wallnormalxdzeta, wallnormalydzeta, wallnormalzdzeta, &
-                            & heta, hetadxi, hetadzeta, hetadeta, srho_local, srhod_local, su_local, sud_local, sv_local, svd_local, sw_local&
-                            & , swd_local, sp_local, spd_local, st_local, std_local)
-    
- 
-    !write(*,*),'sRho_local(:,Ny,1)',sRho_local(:,Ny,1)
-    !write(*,*),'sRhod_local(:,Ny,1)',sRhod_local(:,Ny,1)
-    
-  end subroutine LNS_shockBC
+  ! Shock and wall tangents are supplied by sf_tangent_stage.
+
   
   subroutine ReadSteadyState
     ! This processes are very similar to previous one
     use SF_Constant,   only: FilesForContinue
-    use MPI_GLOBAL,    only: MyId,ierr,MPI_COMM_WORLD
+    use MPI_GLOBAL,    only: MyId,ierr,MPI_COMM_WORLD,MPI_Abort
     use OutputParaView,only: output_results
-    use SF_CFD_Global, only: ModelType
 
     implicit none
     logical:: dir_exists
@@ -391,7 +283,7 @@ Module SF_LNS
       inquire(file="./RESU_STEADY/SF_Results00000.flowsfg", exist=dir_exists)
        if (.not. dir_exists) then
          write(*,'(A)')"The CONT file does not exist, you should have a steady state"
-          stop
+         call MPI_Abort(MPI_COMM_WORLD,11,ierr)
        else
          write(*,'(A)')"The CONT file exists, we will read the steady state from it"
        end if     
@@ -452,15 +344,6 @@ Module SF_LNS
     ! Exchange the shock related variables
     call Parallel_Exchange_Surface(ShockH_steady)
     call Parallel_Exchange_Surface(ShockV_steady)
-    ! Rebuild metrics and steady shock normals from the loaded base flow.
-    Ucons0 = Ucons0_steady
-    ShockH = ShockH_steady
-    ShockV = ShockV_steady
-    if(ModelType == 1) then
-      call Calculate_Jaco
-    else
-      call Singular_Calculate_Jaco
-    endif
     !call Parallel_Exchange_Surface(shockH)
     !call Parallel_Exchange_Surface(shockV)
     
@@ -488,6 +371,7 @@ Module SF_LNS
   end subroutine ReadSteadyState
 
   subroutine Read_LNS_Results
+    use MPI_Global, only: MPI_Abort
    
     implicit none
     logical:: dir_exists
@@ -502,7 +386,7 @@ Module SF_LNS
       inquire(file="./LNSResults/Pert_Results_t0_00000.flowsfg", exist=dir_exists)
        if (.not. dir_exists) then
          write(*,'(A)')"The CONT file does not exist, you should have a LNS results"
-          stop
+         call MPI_Abort(MPI_COMM_WORLD,11,ierr)
        else
          write(*,'(A)')"The CONT file exists, we will read the LNS results from it"
        end if     
@@ -570,193 +454,40 @@ Module SF_LNS
       write(*,"(A)")"========================================================================================="
     end if    
   end subroutine Read_LNS_Results
-
-  subroutine Check_LNS_Metadata
-    use SF_CFD_Global, only: Nz
-    use MPI_GLOBAL, only: npx0,npz0
-    use mpi, only: MPI_Abort
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    implicit none
-    integer :: ios, next_step, stored_step, gx,gy,gz,px,pz
-    real(kind=rk) :: saved_dt
-    logical :: exists
-
-    inquire(file='LNSResults/RestartMetadata.dat',exist=exists)
-    if(.not.exists) then
-      if(MyId == 0) write(*,*)'LNS restart lacks verified time/grid metadata. Legacy history requires provenance verification.'
-      call MPI_Abort(MPI_COMM_WORLD,1,ierr)
-      stop
-    endif
-    open(1128,file='LNSResults/RestartMetadata.dat',status='old',iostat=ios)
-    if(ios == 0) then
-      read(1128,*,iostat=ios)next_step,saved_dt,gx,gy,gz,px,pz
-      close(1128)
-    endif
-    if(ios /= 0) then
-      write(*,*)'Invalid LNS restart metadata on rank ',MyId
-      call MPI_Abort(MPI_COMM_WORLD,1,ierr)
-      stop
-    endif
-    if(.not.ieee_is_finite(saved_dt) .or. saved_dt <= 0.d0 .or. next_step < 4) then
-      call MPI_Abort(MPI_COMM_WORLD,1,ierr)
-      stop
-    endif
-    if(abs(saved_dt-LNS_dt) > 16.d0*spacing(saved_dt) .or. &
-       gx /= Nx .or. gy /= Ny .or. gz /= Nz .or. px /= npx0 .or. pz /= npz0) then
-      if(MyId == 0) write(*,*)'LNS restart time step, grid or MPI partition mismatch.'
-      call MPI_Abort(MPI_COMM_WORLD,1,ierr)
-      stop
-    endif
-    open(1128,file='LNSResults/IterationNumber.dat',form='unformatted',status='old',iostat=ios)
-    if(ios == 0) then
-      read(1128,iostat=ios)stored_step
-      close(1128)
-    endif
-    if(ios /= 0) then
-      call MPI_Abort(MPI_COMM_WORLD,1,ierr)
-      stop
-    endif
-    if(stored_step /= next_step) then
-      if(MyId == 0) write(*,*)'LNS restart iteration metadata mismatch.'
-      call MPI_Abort(MPI_COMM_WORLD,1,ierr)
-      stop
-    endif
-  end subroutine Check_LNS_Metadata
-
-  subroutine Check_LNS_State(cv,sh,sv,step)
-    use mpi
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    implicit none
-    real(kind=rk), intent(in) :: cv(NumVar,1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap)
-    real(kind=rk), intent(in) :: sh(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
-    real(kind=rk), intent(in) :: sv(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
-    integer, intent(in) :: step
-    integer :: bad,any_bad,ic,jc,kc
-    bad = 0
-    if(.not.all(ieee_is_finite(cv(:,1:nx_local,:,1:nz_local)))) bad = 1
-    if(.not.all(ieee_is_finite(sh(1:nx_local,1:nz_local)))) bad = 1
-    if(.not.all(ieee_is_finite(sv(1:nx_local,1:nz_local)))) bad = 1
-    call MPI_Allreduce(bad,any_bad,1,MPI_INTEGER,MPI_MAX,MPI_COMM_WORLD,ierr)
-    if(any_bad /= 0) then
-      first_bad: do kc=1,nz_local
-        do jc=1,Ny
-          do ic=1,nx_local
-            if(.not.all(ieee_is_finite(cv(:,ic,jc,kc)))) then
-              write(*,*)'First non-finite LNS cell on rank ',MyId,': ',ic,jc,kc
-              exit first_bad
-            endif
-          enddo
-        enddo
-      enddo first_bad
-      if(MyId == 0) write(*,*)'Non-finite interior LNS state at step ',step,'. Checkpoint not saved.'
-      call MPI_Abort(MPI_COMM_WORLD,1,ierr)
-      stop
-    endif
-  end subroutine Check_LNS_State
   
   subroutine LNS_BC_update(LNS_shockHp_local,LNS_shockVp_local,Iter)
     implicit none
-    ! Here we need to define the perturbations 
-    integer( kind = ik ), intent(in) :: Iter
-    real( kind = rk ), dimension(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap), intent(in) :: LNS_shockHp_local,LNS_shockVp_local
-    integer( kind = ik ):: ic,jc,kc      
-    real( kind = rk ), dimension(:,:,:), allocatable :: sRho,sU,sV,sW,sP,sT
-
-    allocate(sRho(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap))
-    allocate(sU(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap))    
-    allocate(sV(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap))
-    allocate(sW(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap))
-    allocate(sP(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap))
-    allocate(sT(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap))
-    
-    sRho = 0.d0
-    sU = 0.d0
-    sV = 0.d0
-    sW = 0.d0
-    sP = 0.d0
-    sT = 0.d0
-    
-    !transfer basic variables
-    Rho_pert = 0.d0
-    U_pert = 0.d0
-    V_pert = 0.d0
-    W_pert = 0.d0
-    P_pert = 0.d0
-    T_pert = 0.d0
-    do ic = 1, nx_local
-        do jc = 1, Ny
-            do kc = 1, nz_local
-                call CVtoU_pert(Rho0(ic,jc,kc),U0(ic,jc,kc),V0(ic,jc,kc),W0(ic,jc,kc),P0(ic,jc,kc),LNS_CVp0(1:NumVar,ic,jc,kc),&
-                             &  Rho_pert(ic,jc,kc), U_pert(ic,jc,kc), V_pert(ic,jc,kc), W_pert(ic,jc,kc), P_pert(ic,jc,kc))
-                !T_pert(ic,jc,kc) = (Gamma * Mach_Ref * Mach_Ref *( P0(ic,jc,kc)+ P_pert(ic,jc,kc)) - Rho_pert(ic,jc,kc) * T0(ic,jc,kc)- Rho0(ic,jc,kc) * T0(ic,jc,kc)) / Rho0(ic,jc,kc)
-                T_pert(ic,jc,kc) = (Gamma * Mach_Ref * Mach_Ref * P_pert(ic,jc,kc) - Rho_pert(ic,jc,kc) * T0(ic,jc,kc))/Rho0(ic,jc,kc)
-            end do
-        enddo
+    integer(ik),intent(in)::Iter
+    real(rk),intent(in)::LNS_shockHp_local(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
+    real(rk),intent(in)::LNS_shockVp_local(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
+    real(rk)::rr(NumVar,1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap)
+    real(rk)::rrd(NumVar,1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap)
+    real(rk)::qb(NumVar,1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap)
+    real(rk)::aa(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
+    real(rk)::aad(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
+    integer::ic,jc,kc
+    call sf_tangent_stage(LNS_CVp0,LNS_shockHp_local,LNS_shockVp_local,rr,rrd,aa,aad, &
+       shocknormalxd,shocknormalyd,shocknormalzd,shockXtaud,qb)
+    LNS_CVp0=qb
+    do kc=1-overlap,nz_local+overlap
+    do jc=1,Ny
+    do ic=1-overlap,nx_local+overlap
+      call CVtoU_pert(Rho0(ic,jc,kc),U0(ic,jc,kc),V0(ic,jc,kc),W0(ic,jc,kc),P0(ic,jc,kc), &
+         LNS_CVp0(:,ic,jc,kc),Rho_pert(ic,jc,kc),U_pert(ic,jc,kc),V_pert(ic,jc,kc),W_pert(ic,jc,kc),P_pert(ic,jc,kc))
+      T_pert(ic,jc,kc)=(Gamma*Mach_Ref**2*P_pert(ic,jc,kc)-Rho_pert(ic,jc,kc)*T0(ic,jc,kc))/Rho0(ic,jc,kc)
     enddo
-   
-   call LNS_shockBC(LNS_shockHp_local,LNS_shockVp_local,sRho,sU,sV,sW,sP,sT)
-   
-   ! Here we update the perturbations along the shock surfaces
-    jc = Ny
-    DO kc = 1, nz_local
-      DO ic = 1, nx_local
-       Rho_pert(ic,jc,kc) = sRho(ic,jc,kc)
-         U_pert(ic,jc,kc) = sU(ic,jc,kc)
-         V_pert(ic,jc,kc) = sV(ic,jc,kc)
-         W_pert(ic,jc,kc) = sW(ic,jc,kc)
-         P_pert(ic,jc,kc) = sP(ic,jc,kc)
-         T_pert(ic,jc,kc) = sT(ic,jc,kc)
-             call UtoCV_pert(Rho0(ic,jc,kc),U0(ic,jc,kc),V0(ic,jc,kc),W0(ic,jc,kc),P0(ic,jc,kc),&
-                      &  Rho_pert(ic,jc,kc), U_pert(ic,jc,kc), V_pert(ic,jc,kc), W_pert(ic,jc,kc), P_pert(ic,jc,kc),&
-                      &  LNS_CVp0(1:NumVar,ic,jc,kc))
-      ENDDO
-    ENDDO
-    
-    jc = 1
-    DO kc = 1, nz_local
-      DO ic = 1, nx_local
-      U_pert(ic,jc,kc) = 0.d0;
-      V_pert(ic,jc,kc) = 0.d0;
-      W_pert(ic,jc,kc) = 0.d0;
-      T_pert(ic,jc,kc) = 0.d0;
-      P_pert(ic,jc,kc) = (Rho_pert(ic,jc,kc)*T0(ic,jc,kc))/(gamma * Mach_ref * Mach_ref);
-            call UtoCV_pert(Rho0(ic,jc,kc),U0(ic,jc,kc),V0(ic,jc,kc),W0(ic,jc,kc),P0(ic,jc,kc),&
-                     &  Rho_pert(ic,jc,kc), U_pert(ic,jc,kc), V_pert(ic,jc,kc), W_pert(ic,jc,kc), P_pert(ic,jc,kc),&
-                     &  LNS_CVp0(1:NumVar,ic,jc,kc))
-         ENDDO
-    ENDDO  
-    
-    
-    call Parallel_Exchange(Rho_pert)
-    call Parallel_Exchange(U_pert)
-    call Parallel_Exchange(V_pert)
-    call Parallel_Exchange(W_pert)
-    call Parallel_Exchange(P_pert)
-    call Parallel_Exchange(T_pert)
-    call Parallel_Exchange_NumVar(LNS_CVp0) 
-   
-     deallocate(sRho)
-     deallocate(sU)
-     deallocate(sV)
-     deallocate(sW)
-     deallocate(sP)
-     deallocate(sT)
-     call Check_LNS_State(LNS_CVp0,LNS_shockHp_local,LNS_shockVp_local,Iter)
-     
+    enddo
+    enddo
   end subroutine LNS_BC_update
   
-  subroutine OutputLNS_Results(Iter)
-    use MPI_GLOBAL, only: npx0,npz0
-    use SF_CFD_Global, only: Nz
+  subroutine OutputLNS_Results(Iter,save_frame)
+  
     implicit none
     integer( kind = ik ), intent(in) :: Iter
+    logical, intent(in) :: save_frame
     integer( kind = ik ):: ic,jc,kc,loc_jc
     character(len=200)filename
     character(len=200)filename_shk,filename_flow
-    call Check_LNS_State(LNS_CVp1,LNS_ShockHp1,LNS_ShockVp1,Iter)
-    call Check_LNS_State(LNS_CVp2,LNS_ShockHp2,LNS_ShockVp2,Iter-1)
-    call Check_LNS_State(LNS_CVp3,LNS_ShockHp3,LNS_ShockVp3,Iter-2)
-    call Check_LNS_State(LNS_CVp4,LNS_ShockHp4,LNS_ShockVp4,Iter-3)
     
     !if(mod(Iter,StepsWriteData) == 0) then
         
@@ -766,6 +497,7 @@ Module SF_LNS
     !endif
  
     ! Output the perturbation flow fields
+     call write_transient_checkpoint(0_ik)
      write(filename_shk,'(A,A,A,I5.5,A)')'./LNSResults/',trim(PertForContinue),'_t0_',MyId,'.shksfg'
      if(MyId == 0 ) write(*,*)"Saving perturbaiton of ShockH and ShockV at Step = n"
      open(111,file=filename_shk,form='unformatted',status='replace')
@@ -819,20 +551,11 @@ Module SF_LNS
      write(118)LNS_CVp4
      close(118)
      
-     !if(MyId == 0 ) write(*,*)"Saving Iteration Number"
-     if(MyId == 0) then
-       open(113,file='./LNSResults/IterationNumber.dat',form='unformatted',status='replace')
-       write(113)Iter + 1
-       close(113)
-     endif
-     call MPI_Barrier(MPI_COMM_WORLD,ierr)
-     if(MyId == 0) then
-       open(113,file='./LNSResults/RestartMetadata.dat',status='replace')
-       write(113,*)Iter+1,LNS_dt,Nx,Ny,Nz,npx0,npz0
-       close(113)
-     endif
-     call MPI_Barrier(MPI_COMM_WORLD,ierr)
      if(MyId == 0 ) write(*,*)"Saving flow field finished"
+     if(.not.save_frame)then
+       call write_transient_checkpoint(Iter)
+       return
+     endif
     ! Interp_LNS_Results
      
   call GridDistributions(Ny,(Ny+1)/2,(Ny+1)/2,1.05d0,etaSC)  
@@ -858,7 +581,6 @@ Module SF_LNS
  
     do kc = 1, nz_local
       do ic = 1,nx_local
-          loc_jc = 2*Ny-1
           do jc = 1,2*Ny-1
           	 if (Hdst_interp(ic,jc,kc) .GE. ShockH_steady(ic,kc))then
               loc_jc = jc
@@ -882,8 +604,6 @@ Module SF_LNS
       enddo 
     enddo
     
-    ! The legacy planar stream is only meaningful without z decomposition.
-    if(npz0 == 1) then
         if(MyId == 0) then
         write(filename_flow,'(A,A,"_",I5.5,A)')'LNSResults/',trim(PertForContinue),OutputFileNo,'.dat'
         open(55,file=filename_flow,form='unformatted',access = 'stream')
@@ -900,7 +620,6 @@ Module SF_LNS
         if(MyId == 0) then
         close(55)
         endif   
-    endif
     ! Output the perturbation shock height/the perturbation shock velocity
      OutputFileNo = OutputFileNo + 1; 
      
@@ -917,6 +636,7 @@ Module SF_LNS
     call Parallel_Exchange(Hdst)
     
     call output_LNSResults
+    call write_transient_checkpoint(Iter)
      
      !if(MyId == 0) then
      !write(*,"(A)")"=========================================================================================" 
@@ -1041,115 +761,912 @@ Module SF_LNS
 !    end do 
 !end subroutine CubicSplineInterp1D 
 
-SUBROUTINE Calculate_freestream(Iter)
-    use mpi, only: MPI_Abort
-    IMPLICIT NONE
-    integer( kind = ik ), intent(in) :: Iter
-    integer( kind = ik ):: i,j,k
-    real( kind = rk ), dimension(:,:,:),   allocatable :: Rho_per,U_per,V_per,W_per,P_per
-    real( kind = rk ), dimension(:,:,:),   allocatable :: i_t,i_t_tau
+subroutine lns_ab_weights(order,w)
+ integer,intent(in)::order
+ real(rk),intent(out)::w(4)
+ w=0.d0
+ select case(order)
+ case(1); w(1)=1.d0
+ case(2); w(1:2)=[1.5d0,-.5d0]
+ case(3); w(1:3)=[23.d0,-16.d0,5.d0]/12.d0
+ case(4); w=[55.d0,-59.d0,37.d0,-9.d0]/24.d0
+ case default
+   call MPI_Abort(MPI_COMM_WORLD,97,ierr)
+ end select
+end subroutine
 
-    allocate(Rho_per(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap))
-    allocate(U_per(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap))
-    allocate(V_per(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap))
-    allocate(W_per(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap))
-    allocate(P_per(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap))
-    allocate(i_t(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap))
-    allocate(i_t_tau(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap))
-    
-    
-   !CALL MPI_Barrier(MPI_COMM_WORLD,ierr); 
-    
-     rho_free = rho_inf
-     u_free = u_inf
-     v_free = v_inf
-     w_free = w_inf
-     p_free = p_inf
-     t_free = t_inf
-     rho_pert_tau = 0.d0
-     u_pert_tau = 0.d0
-     v_pert_tau = 0.d0
-     w_pert_tau = 0.d0
-     p_pert_tau = 0.d0
-     j = ny
-      do k = 1,nz_local
-        do i = 1,nx_local
+subroutine Calculate_freestream(Iter,time_value,ab_order)
+ integer(ik),intent(in)::Iter
+ real(rk),optional,intent(in)::time_value
+ integer,optional,intent(in)::ab_order
+ integer::i,j,k,l,order
+ real(rk)::weights(4),phase,c,ct,t,ar,au,av,ap
+ order=1
+ if(present(ab_order))order=ab_order
+ call lns_ab_weights(order,weights)
+ ar=epsilon*mach_ref; au=0.d0; av=0.d0; ap=0.d0
+ select case(Pert_Type)
+ case(1); au=epsilon; ap=epsilon*mach_ref*gamma/(gamma*mach_ref*mach_ref)
+ case(2); au=-epsilon; ap=epsilon*mach_ref*gamma/(gamma*mach_ref*mach_ref)
+ case(3)
+ case default; av=epsilon
+ end select
+ rho_free=rho_inf; u_free=u_inf; v_free=v_inf; w_free=w_inf; p_free=p_inf
+ t_free=gamma*mach_ref**2*p_inf/rho_inf
+ rho_pert_tau=0.d0; u_pert_tau=0.d0; v_pert_tau=0.d0; w_pert_tau=0.d0; p_pert_tau=0.d0
+ j=ny
+ do k=1-overlap,nz_local+overlap
+ do i=1-overlap,nx_local+overlap
+   c=0.d0;ct=0.d0
+   do l=1,order
+     ! Integer stages preserve the prescribed original phase expression.
+     t=C_inf*LNS_dt*(Iter-l+1)
+     if(present(time_value))t=C_inf*(time_value-LNS_dt*(l-1))
+     phase=k_infty*((x_grid_steady(i,j,k)-1.d0)-t)
+     c=c+weights(l)*cos(phase)
+     ct=ct-weights(l)*k_infty*(shockxtau_steady(i,k)-C_inf)*sin(phase)
+   enddo
+   rho_free(i,j,k)=rho_inf+ar*c; u_free(i,j,k)=u_inf+au*c
+   v_free(i,j,k)=v_inf+av*c; p_free(i,j,k)=p_inf+ap*c
+   t_free(i,j,k)=gamma*mach_ref**2*p_free(i,j,k)/rho_free(i,j,k)
+   rho_pert_tau(i,j,k)=ar*ct; u_pert_tau(i,j,k)=au*ct
+   v_pert_tau(i,j,k)=av*ct; p_pert_tau(i,j,k)=ap*ct
+ enddo
+ enddo
+ ! All primitive variables here are Cartesian scalars under the polar map.
+ call sf_halo_scalar(rho_free,nx_local,ny,nz_local,overlap,1)
+ call sf_halo_scalar(u_free,nx_local,ny,nz_local,overlap,1)
+ call sf_halo_scalar(v_free,nx_local,ny,nz_local,overlap,1)
+ call sf_halo_scalar(w_free,nx_local,ny,nz_local,overlap,1)
+ call sf_halo_scalar(p_free,nx_local,ny,nz_local,overlap,1)
+ call sf_halo_scalar(t_free,nx_local,ny,nz_local,overlap,1)
+ call sf_halo_scalar(rho_pert_tau,nx_local,ny,nz_local,overlap,1)
+ call sf_halo_scalar(u_pert_tau,nx_local,ny,nz_local,overlap,1)
+ call sf_halo_scalar(v_pert_tau,nx_local,ny,nz_local,overlap,1)
+ call sf_halo_scalar(w_pert_tau,nx_local,ny,nz_local,overlap,1)
+ call sf_halo_scalar(p_pert_tau,nx_local,ny,nz_local,overlap,1)
+end subroutine Calculate_freestream
 
-          ! Linear forcing is evaluated on the fixed base-flow shock.
-          i_t(i,j,k) = cos(k_infty*((x_grid_steady(i,j,k)-1.d0) - C_inf * LNS_dt * Iter));
-      i_t_tau(i,j,k) = -k_infty*(shockXtau_steady(i,k)-c_inf)*sin(k_infty*((x_grid_steady(i,j,k)-1.d0) - C_inf * LNS_dt * Iter));
+subroutine lns_rk4_vector(n,y,t,dt,rhs)
+ integer,intent(in)::n
+ real(rk),intent(inout)::y(n)
+ real(rk),intent(in)::t,dt
+ procedure(lns_vector_rhs)::rhs
+ real(rk)::a(n),b(n),c(n),d(n)
+ call rhs(n,t,y,a)
+ call rhs(n,t+dt/2.d0,y+dt*a/2.d0,b)
+ call rhs(n,t+dt/2.d0,y+dt*b/2.d0,c)
+ call rhs(n,t+dt,y+dt*c,d)
+ y=y+dt*(a+2.d0*b+2.d0*c+d)/6.d0
+end subroutine
 
-    if (pert_type .eq. 1)then !fast
-       
-          rho_per(i,j,k)    = epsilon * mach_ref * i_t(i,j,k);  
-            u_per(i,j,k)    = epsilon * i_t(i,j,k);
-            v_per(i,j,k)    = 0.d0;
-            w_per(i,j,k)    = 0.d0;
-            p_per(i,j,k)    = epsilon * mach_ref * gamma* i_t(i,j,k)/ ( gamma * mach_ref * mach_ref );
-           
-          elseif (pert_type .eq. 2)then !slow
-          rho_per(i,j,k)    = epsilon * mach_ref * i_t(i,j,k);
-            u_per(i,j,k)    = - epsilon * i_t(i,j,k);
-            v_per(i,j,k)    = 0.d0;
-            w_per(i,j,k)    = 0.d0;            
-            p_per(i,j,k)    = epsilon * mach_ref * gamma* i_t(i,j,k)/ ( gamma * mach_ref * mach_ref );
-          elseif (pert_type .eq. 3)then
-          rho_per(i,j,k)    = epsilon * mach_ref * i_t(i,j,k);
-            u_per(i,j,k)    = 0.d0;
-            v_per(i,j,k)    = 0.d0;
-            w_per(i,j,k)    = 0.d0;   
-            p_per(i,j,k)    = 0.d0;
-          elseif (pert_type .eq. 4)then
-          rho_per(i,j,k)    = 0.d0;
-            u_per(i,j,k)    = 0.d0;
-            v_per(i,j,k)    = epsilon * i_t(i,j,k);
-            w_per(i,j,k)    = 0.d0;            
-            p_per(i,j,k)    = 0.d0;                
-          else
-            write(*,*)'Invalid LNS perturbation type:',pert_type
-            call MPI_Abort(MPI_COMM_WORLD,1,ierr)
-            stop
-          endif
-          ! Set every forcing field for all four supported wave types.
-          rho_pert_tau(i,j,k) = epsilon * mach_ref * i_t_tau(i,j,k)
-          u_pert_tau(i,j,k) = 0.d0
-          v_pert_tau(i,j,k) = 0.d0
-          w_pert_tau(i,j,k) = 0.d0
-          p_pert_tau(i,j,k) = 0.d0
-          if(pert_type == 1 .or. pert_type == 2) then
-            u_pert_tau(i,j,k) = epsilon * i_t_tau(i,j,k)
-            if(pert_type == 2) u_pert_tau(i,j,k) = -u_pert_tau(i,j,k)
-            p_pert_tau(i,j,k) = epsilon * i_t_tau(i,j,k) / mach_ref
-          elseif(pert_type == 4) then
-            rho_pert_tau(i,j,k) = 0.d0
-            v_pert_tau(i,j,k) = epsilon * i_t_tau(i,j,k)
-          endif
-          rho_free(i,j,k) = rho_inf + rho_per(i,j,k)
-          u_free(i,j,k) = u_inf + u_per(i,j,k)
-          v_free(i,j,k) = v_inf + v_per(i,j,k)
-          w_free(i,j,k) = w_inf + w_per(i,j,k)
-          p_free(i,j,k) = p_inf + p_per(i,j,k)
-          t_free(i,j,k) = gamma * mach_ref**2 * p_free(i,j,k) / rho_free(i,j,k)
-        enddo
-      enddo  
+subroutine lns_stage_vector_rhs(n,t,y,f)
+ integer,intent(in)::n
+ real(rk),intent(in)::t,y(n)
+ real(rk),intent(out)::f(n)
+ real(rk)::q(NumVar,1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap)
+ real(rk)::h(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap),v(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
+ integer::i,j,k,l,m
+ q=0.d0;h=0.d0;v=0.d0;m=0
+ do k=1,nz_local
+ do i=1,nx_local
+   do j=1,Ny-1
+   do l=1,NumVar
+     m=m+1;q(l,i,j,k)=y(m)
+   enddo
+   enddo
+   m=m+1;h(i,k)=y(m);m=m+1;v(i,k)=y(m)
+ enddo
+ enddo
+ call Calculate_freestream(0,time_value=t)
+ call LNS_Solver_RHS(q,h,v,Rd,ShockAcd,shockAc,0,shocknormalxd,shocknormalyd,shocknormalzd,shockXtaud)
+ m=0
+ do k=1,nz_local
+ do i=1,nx_local
+   do j=1,Ny-1
+   do l=1,NumVar
+     m=m+1;f(m)=Rd(l,i,j,k)
+   enddo
+   enddo
+   m=m+1;f(m)=v(i,k);m=m+1;f(m)=ShockAcd(i,k)
+ enddo
+ enddo
+end subroutine
 
-call Parallel_Exchange(Rho_free)     
-call Parallel_Exchange(U_free)     
-call Parallel_Exchange(V_free)     
-call Parallel_Exchange(W_free)     
-call Parallel_Exchange(P_free)     
-call Parallel_Exchange(T_free)     
-call Parallel_Exchange(rho_pert_tau)     
-call Parallel_Exchange(u_pert_tau)     
-call Parallel_Exchange(v_pert_tau)     
-call Parallel_Exchange(w_pert_tau)     
-call Parallel_Exchange(p_pert_tau)     
+subroutine lns_startup_step(step)
+ integer,intent(in)::step
+ integer::n,m,i,j,k,l
+ real(rk),allocatable::y(:)
+ n=nx_local*nz_local*(NumVar*(Ny-1)+2);allocate(y(n));m=0
+ do k=1,nz_local
+ do i=1,nx_local
+   do j=1,Ny-1
+   do l=1,NumVar
+     m=m+1;y(m)=LNS_CVp0(l,i,j,k)
+   enddo
+   enddo
+   m=m+1;y(m)=LNS_ShockHp0(i,k);m=m+1;y(m)=LNS_ShockVp0(i,k)
+ enddo
+ enddo
+ call lns_rk4_vector(n,y,(step-1)*LNS_dt,LNS_dt,lns_stage_vector_rhs)
+ m=0
+ do k=1,nz_local
+ do i=1,nx_local
+   do j=1,Ny-1
+   do l=1,NumVar
+     m=m+1;LNS_CVp0(l,i,j,k)=y(m)
+   enddo
+   enddo
+   m=m+1;LNS_ShockHp0(i,k)=y(m);m=m+1;LNS_ShockVp0(i,k)=y(m)
+ enddo
+ enddo
+ call sf_halo_surface(LNS_ShockHp0,nx_local,nz_local,overlap,1)
+ call sf_halo_surface(LNS_ShockVp0,nx_local,nz_local,overlap,1)
+ call Calculate_freestream(step)
+ call LNS_BC_update(LNS_ShockHp0,LNS_ShockVp0,step)
+ call lns_sync_physical_state
+end subroutine
 
-      
-DEALLOCATE(i_t,i_t_tau)
-DEALLOCATE(Rho_per,U_per,V_per,W_per,P_per)
-      
-END SUBROUTINE Calculate_freestream  
-  
-  
+subroutine lns_sync_physical_state
+ integer::i,j,k
+ Ucons0=Ucons0_steady+LNS_CVp0
+ shockH=shockH_steady+LNS_ShockHp0;shockV=shockV_steady+LNS_ShockVp0
+ shockNormalx=shockNormalx_steady+shocknormalxd;shockNormaly=shockNormaly_steady+shocknormalyd
+ shockNormalz=shockNormalz_steady+shocknormalzd;shockXtau=shockXtau_steady+shockXtaud
+ do k=1-overlap,nz_local+overlap
+ do j=1,Ny
+ do i=1-overlap,nx_local+overlap
+   X_grid(i,j,k)=WallSx(i,k)+WallNormalX(i,k)*shockH(i,k)*Heta(i,j,k)
+   Y_grid(i,j,k)=WallSy(i,k)+WallNormalY(i,k)*shockH(i,k)*Heta(i,j,k)
+   Z_grid(i,j,k)=WallSz(i,k)+WallNormalZ(i,k)*shockH(i,k)*Heta(i,j,k)
+ enddo
+ enddo
+ enddo
+end subroutine
+
+subroutine write_regular_lns_sample(step)
+ integer(ik),intent(in) :: step
+ real(rk) :: fields(6,nx_local,Ny,nz_local)
+ fields(1,:,:,:)=Rho_pert(1:nx_local,:,1:nz_local)
+ fields(2,:,:,:)=U_pert(1:nx_local,:,1:nz_local)
+ fields(3,:,:,:)=V_pert(1:nx_local,:,1:nz_local)
+ fields(4,:,:,:)=W_pert(1:nx_local,:,1:nz_local)
+ fields(5,:,:,:)=P_pert(1:nx_local,:,1:nz_local)
+ fields(6,:,:,:)=T_pert(1:nx_local,:,1:nz_local)
+ call output_phase_vtk(step,step*LNS_dt,fields,LNS_ShockHp0(1:nx_local,1:nz_local), &
+      LNS_ShockVp0(1:nx_local,1:nz_local),ShockH_steady(1:nx_local,1:nz_local))
+end subroutine write_regular_lns_sample
+
 END Module SF_LNS
+
+subroutine Phase_Locked_Solver(mpi_started,reference_length_m)
+ use SF_CFD_Global
+ use MPI_Global
+ use Monitor,only:Write_Brief_Information,solver_time_scale_s
+ use OutputParaView,only:output_phase_vtk,output_unsf_phase_vtk,phase_vtk_index_path
+ use SF_Constant,only:FilesForContinue,PertForContinue,LaxFriSmall
+ use Transient_Checkpoint,only:restore_transient_checkpoint,write_transient_checkpoint
+ use,intrinsic::ieee_arithmetic,only:ieee_is_finite
+ implicit none
+ integer::ilo,ihi,klo,khi,step_now,hold,iu,cold_from
+ real(8)::tn,stage_max,max_projection
+ real(8),allocatable::qdir(:,:,:,:),qtrial(:,:,:,:),qmean(:,:,:,:),qr(:,:,:,:),qb(:,:,:,:),qbd(:,:,:,:)
+ real(8),allocatable::hist_r(:,:,:,:,:),acc_r(:,:,:,:),sd(:,:),vd(:,:),sd_trial(:,:),vd_trial(:,:)
+ real(8),allocatable::ar(:,:),ard(:,:),hist_h(:,:,:),hist_a(:,:,:),acc_h(:,:),acc_a(:,:)
+ real(8),allocatable::nx0(:,:),ny0(:,:),nz0(:,:),xt0(:,:),nxd(:,:),nyd(:,:),nzd(:,:),xtd(:,:)
+ real(8),allocatable::far_r(:,:,:),far_u(:,:,:),far_p(:,:,:),same_zero(:,:,:)
+ real(8),allocatable::wave_r(:,:,:),wave_u(:,:,:),wave_p(:,:,:),wave_rt(:,:,:),wave_ut(:,:,:),wave_pt(:,:,:)
+ real(8),allocatable::x_shock(:,:),phase(:,:),amplitude(:,:),derivative(:,:)
+ real(8)::diags(3),half,weight(4)
+ character(200)::fname
+ character(12)::result_dir,read_result_dir
+ logical::continue_from_state,nonlinear,phase_done,resume_exists,legacy_state,have_vtk_window
+ integer,parameter::phase_count=32
+ integer::sample_start,stable_cycles,finished_step,history_slots,sample_periods,period_steps
+ real(8)::phase_trace(15,phase_count),previous_trace(15,phase_count),sampling_frequency
+ integer::timing_unit,diagnostic_unit
+ real(8),intent(in)::mpi_started,reference_length_m
+ real(8)::loop_started,step_started,step_seconds,step_total
+ real(8)::time_scale_s,local_cfl_rate,screen_cfl,residual_scale
+ real(8)::local_averages(4),screen_averages(4),flow_points,wall_points
+ logical::sampling_before,measure_cfl,screen_header,screen_row
+ character(80)::timing_name
+ nonlinear=AnalysisType==2
+ sample_periods=Phase_Sample_Periods
+ period_steps=phase_count*StepsWriteData
+ continue_from_state=IF_Continue_LNS==1
+ if(nonlinear)continue_from_state=continue_from_state.or.IF_Continue_Calculate==1
+ result_dir=flow_results_directory()
+ measure_cfl=.false.
+ screen_cfl=0.d0
+ if(ModelType/=4.or.(.not.nonlinear.and.AnalysisType/=3).or.Select_Scheme/=5.or.Pert_Type/=1)then
+   if(MyId==0)write(*,*)'Phase_Locked requires ModelType=4, AnalysisType=2 or 3, Select_Scheme=5 and Pert_Type=1.'
+   call MPI_Abort(MPI_COMM_WORLD,61,ierr)
+ endif
+ sampling_frequency=k_infty*C_inf/(2.d0*acos(-1.d0))
+ if(StepsWriteData<1.or.abs(sampling_frequency*LNS_dt*StepsWriteData*phase_count-1.d0)>1.d-12) &
+   call MPI_Abort(MPI_COMM_WORLD,72,ierr)
+ if(V_inf/=0.d0.or.W_inf/=0.d0.or.LNS_dt<=0.d0)call MPI_Abort(MPI_COMM_WORLD,62,ierr)
+ ! Scale nondimensional time by L_ref/U_inf.
+ if(min(Te_ref,gamma,mach_ref,reference_length_m)<=0.d0)call MPI_Abort(MPI_COMM_WORLD,73,ierr)
+ time_scale_s=solver_time_scale_s(reference_length_m)
+ if(MyId==0)then
+   if(continue_from_state)then
+     open(newunit=diagnostic_unit,file='phase_progress.log',status='unknown',position='append',action='write')
+   else
+     open(newunit=diagnostic_unit,file='phase_progress.log',status='replace',action='write')
+   endif
+   write(diagnostic_unit,'(a,1x,es25.16)')'PHASE_PHYSICAL_TIME_SCALE_S',time_scale_s
+   flush(diagnostic_unit)
+ endif
+ call Parallel_SplitXZ
+ call allocate_grid_only
+ call Parallel_Allocate
+ call Initialize_Grid_For_Model
+ deallocate(X_grid,Y_grid,Z_grid,X_grid_total,Y_grid_total,Z_grid_total)
+ deallocate(HetaDxi_total,HetaDeta_total,HetaDzeta_total)
+ ilo=1-overlap;ihi=nx_local+overlap
+ klo=1-overlap;khi=nz_local+overlap
+ if(MyId==0)write(*,"(A)")"We are reading the Steady fields from previous simulation"
+ write(fname,'(a,a,i5.5,a)')'RESU_STEADY/',trim(FilesForContinue),MyId,'.flowsfg'
+ open(newunit=iu,file=trim(fname),form='unformatted',status='old',action='read')
+ if(MyId==0)then
+   write(*,"(A)")"The CONT file exists, we will read the steady state from it"
+   write(*,*)"Reading flow"
+ endif
+ read(iu)Ucons0
+ close(iu)
+ if(MyId==0)write(*,*)"Reading ShockH and ShockV"
+ write(fname,'(a,a,i5.5,a)')'RESU_STEADY/',trim(FilesForContinue),MyId,'.shksfg'
+ open(newunit=iu,file=trim(fname),form='unformatted',status='old',action='read')
+ read(iu)ShockH
+ read(iu)ShockV
+ close(iu)
+ if(MyId==0)then
+   write(*,"(A)")"We have read the steady fields from previous simulation"
+   write(*,"(A)")"========================================================================================="
+ endif
+ allocate(qdir,mold=Ucons0);allocate(qtrial,mold=Ucons0);allocate(qmean,mold=Ucons0)
+ allocate(qr,mold=Ucons0);allocate(qb,mold=Ucons0);allocate(qbd,mold=Ucons0)
+ history_slots=3
+ if(nonlinear)history_slots=0
+ allocate(hist_r(5,ilo:ihi,ny,klo:khi,0:history_slots));allocate(acc_r,mold=Ucons0)
+ allocate(sd,mold=ShockH);allocate(vd,mold=ShockH)
+ allocate(sd_trial,mold=ShockH);allocate(vd_trial,mold=ShockH)
+ allocate(ar,mold=ShockH);allocate(ard,mold=ShockH)
+ allocate(hist_h(ilo:ihi,klo:khi,0:history_slots));allocate(hist_a(ilo:ihi,klo:khi,0:history_slots))
+ allocate(acc_h,mold=ShockH);allocate(acc_a,mold=ShockH)
+ allocate(nx0,mold=ShockH);allocate(ny0,mold=ShockH);allocate(nz0,mold=ShockH);allocate(xt0,mold=ShockH)
+ allocate(nxd,mold=ShockH);allocate(nyd,mold=ShockH);allocate(nzd,mold=ShockH);allocate(xtd,mold=ShockH)
+ allocate(far_r(ilo:ihi,ny,klo:khi),far_u(ilo:ihi,ny,klo:khi),far_p(ilo:ihi,ny,klo:khi),same_zero(ilo:ihi,ny,klo:khi))
+ allocate(wave_r,mold=far_r);allocate(wave_u,mold=far_r);allocate(wave_p,mold=far_r)
+ allocate(wave_rt,mold=far_r);allocate(wave_ut,mold=far_r);allocate(wave_pt,mold=far_r)
+ allocate(x_shock,mold=ShockH);allocate(phase,mold=ShockH)
+ allocate(amplitude,mold=ShockH);allocate(derivative,mold=ShockH)
+ x_shock=WallSX+WallNormalX*ShockH*Heta(:,ny,:)
+ far_r=rho_inf;far_u=u_inf;far_p=p_inf;same_zero=0.d0
+ wave_r=0.d0;wave_u=0.d0;wave_p=0.d0;wave_rt=0.d0;wave_ut=0.d0;wave_pt=0.d0
+ qdir=0.d0;sd=0.d0;vd=0.d0;hist_r=0.d0;hist_h=0.d0;hist_a=0.d0
+ if(nonlinear)then
+   qdir=Ucons0;sd=ShockH;vd=ShockV
+ endif
+ phase_trace=0.d0;previous_trace=0.d0
+ sample_start=-1;stable_cycles=0;phase_done=.false.
+ if(LNS_Steps_Max==0)then
+   call tangent_check
+   if(MyId==0)close(diagnostic_unit)
+   return
+ endif
+ weight=[55.d0,-59.d0,37.d0,-9.d0]/24.d0
+ if(.not.nonlinear)then
+   call evaluate_nonlinear(0.d0,Ucons0,ShockH,ShockV,.false.,.true.)
+   call MPI_Allreduce(local_cfl_rate,screen_cfl,1,MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ierr)
+   screen_cfl=screen_cfl*LNS_dt
+ endif
+ flow_points=dble(nx_local)*(ny-2)*nz_local
+ wall_points=dble(nx_local)*nz_local
+ cold_from=0
+ if(continue_from_state)then
+   call restore_phase_checkpoint(cold_from,legacy_state)
+   have_vtk_window=.false.
+   if(.not.legacy_state.and.sample_start>=0)then
+     fname=phase_vtk_index_path(sample_start*StepsWriteData)
+     inquire(file=trim(fname),exist=have_vtk_window)
+   endif
+   if(stable_cycles<Phase_Stable_Matches)then
+     sample_start=-1
+   else if(sample_start<0.or..not.have_vtk_window)then
+     ! Begin a complete VTK window when migrating a checkpoint with earlier sampling output.
+     sample_start=max(sample_start,((cold_from+period_steps-1)/period_steps)*phase_count)
+     if(MyId==0)then
+       write(diagnostic_unit,*)'PHASE_SAMPLING_RESUME',sample_start*StepsWriteData,stable_cycles
+       flush(diagnostic_unit)
+     endif
+   else
+     phase_done=cold_from/StepsWriteData>sample_start+sample_periods*phase_count-1
+   endif
+ else
+   call evaluate(0.d0,qdir,sd,vd,.false.)
+   max_projection=maxval(abs(qb(:,1:nx_local,:,1:nz_local)-Ucons0(:,1:nx_local,:,1:nz_local)))
+   call MPI_Allreduce(max_projection,stage_max,1,MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ierr)
+   if(MyId==0)write(diagnostic_unit,*)'PHASE_BASEFLOW_PROJECTION_MAX',stage_max
+   max_projection=max(maxval(abs(qr(:,1:nx_local,:,1:nz_local))),maxval(abs(ar(1:nx_local,1:nz_local))))
+   call MPI_Allreduce(max_projection,stage_max,1,MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ierr)
+   if(MyId==0)then
+     write(diagnostic_unit,*)'PHASE_BASEFLOW_NONDIM_RHS_ABS_MAX',stage_max
+     flush(diagnostic_unit)
+   endif
+   if(.not.nonlinear)then
+     if(max(maxval(abs(acc_r)),maxval(abs(ard)))>1.d-12)call MPI_Abort(MPI_COMM_WORLD,65,ierr)
+   endif
+ endif
+ if(MyId==0)then
+   write(timing_name,'(a,i9.9,a,i9.9,a)') 'step_timing_from_',cold_from,'_through_',LNS_Steps_Max,'.csv'
+   open(newunit=timing_unit,file=trim(timing_name),status='new',action='write')
+   write(timing_unit,'(a)') 'step,solver_time,step_wall_s,accumulated_step_wall_s,'// &
+       'block_loop_wall_s,block_mpi_wall_s,physical_time_s'
+ endif
+ if(NumProcess>1)call MPI_Barrier(MPI_COMM_WORLD,ierr)
+ loop_started=MPI_Wtime()
+ step_total=0.d0
+ if(MyId==0)then
+   write(diagnostic_unit,*)'PHASE_TIMING_BLOCK_START',cold_from,loop_started-mpi_started
+   flush(diagnostic_unit)
+ endif
+ do step_now=cold_from+1,LNS_Steps_Max
+   step_started=MPI_Wtime()
+   tn=(step_now-1)*LNS_dt
+   hold=mod(step_now-1,4)
+   screen_header=mod(step_now-1,20*StepsOutputScreen)==0
+   screen_row=mod(step_now,StepsOutputScreen)==0
+   measure_cfl=nonlinear.and.screen_header
+   call evaluate(tn,qdir,sd,vd,.true.)
+   if(measure_cfl)then
+     call MPI_Allreduce(local_cfl_rate,screen_cfl,1,MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ierr)
+     screen_cfl=screen_cfl*LNS_dt
+     measure_cfl=.false.
+   endif
+   sampling_before=sample_start>=0
+   call periodic_monitor(step_now-1)
+   if(MyId==0.and..not.sampling_before.and.sample_start>=0)then
+     write(diagnostic_unit,*)'PHASE_TIMING_PERIODIC_STABLE',step_now-1,MPI_Wtime()-loop_started,MPI_Wtime()-mpi_started
+     flush(diagnostic_unit)
+   endif
+   if (phase_done) then
+     call checkpoint(step_now-1)
+     exit
+   endif
+   if(.not.nonlinear)then
+     hist_r(:,:,:,:,hold)=acc_r
+     hist_h(:,:,hold)=vd
+     hist_a(:,:,hold)=ard
+   endif
+   if(nonlinear.or.step_now<=3)then
+     call rk4_start(tn)
+     residual_scale=LNS_dt/6.d0
+   else
+     call adams_bashforth(hold)
+     residual_scale=LNS_dt
+   endif
+   if(step_now==LNS_Steps_Max.or.mod(step_now,phase_count*StepsWriteData)==0)then
+     call checkpoint(step_now)
+   endif
+   if(NumProcess>1)call MPI_Barrier(MPI_COMM_WORLD,ierr)
+   if(MyId==0)then
+     step_seconds=MPI_Wtime()-step_started
+     step_total=step_total+step_seconds
+     write(timing_unit,'(i0,6(",",es25.16))') step_now,step_now*LNS_dt,step_seconds,step_total, &
+          MPI_Wtime()-loop_started,MPI_Wtime()-mpi_started,step_now*LNS_dt*time_scale_s
+     flush(timing_unit)
+   endif
+   if(MyId==0.and.(step_now<=3.or.mod(step_now,StepsOutputScreen)==0.or.step_now==LNS_Steps_Max))then
+     write(diagnostic_unit,*)'PHASE_STEP',step_now,step_now*LNS_dt
+     flush(diagnostic_unit)
+   endif
+   if(screen_header.or.screen_row)then
+     screen_averages=0.d0
+     if(screen_row)then
+       local_averages(1)=sum(abs(qmean(1,1:nx_local,2:ny-1,1:nz_local)))/flow_points
+       local_averages(2)=sum(abs(qmean(5,1:nx_local,2:ny-1,1:nz_local)))/flow_points
+       local_averages(3)=sqrt(sum(acc_h(1:nx_local,1:nz_local)**2)/wall_points)
+       local_averages(4)=sqrt(sum(acc_a(1:nx_local,1:nz_local)**2)/wall_points)
+       local_averages=local_averages*residual_scale/NumProcess
+       call MPI_Allreduce(local_averages,screen_averages,4,MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ierr)
+     endif
+     call Write_Brief_Information(step_now,screen_cfl,LNS_dt,screen_averages,mpi_started)
+   endif
+ enddo
+ finished_step=step_now-1
+ if(MyId==0)then
+   close(timing_unit)
+   write(diagnostic_unit,*)'PHASE_TIMING_BLOCK_FINISH',finished_step,MPI_Wtime()-loop_started,MPI_Wtime()-mpi_started
+   flush(diagnostic_unit)
+ endif
+ if (MyId==0) then
+   if (phase_done) then
+     write(diagnostic_unit,*)'PHASE_COMPLETE',finished_step
+   else
+     write(diagnostic_unit,*)'PHASE_CHECKPOINTED',finished_step
+   endif
+   close(diagnostic_unit)
+ endif
+contains
+ subroutine evaluate(at,qt,ht,vt,forcing)
+ real(8),intent(in)::at,qt(5,ilo:ihi,ny,klo:khi),ht(ilo:ihi,klo:khi),vt(ilo:ihi,klo:khi)
+ logical,intent(in)::forcing
+ integer::bad,global_bad
+ if(nonlinear)then
+   call evaluate_nonlinear(at,qt,ht,vt,forcing,measure_cfl)
+ else
+ if(forcing)then
+   phase=k_infty*(x_shock-1.d0-C_inf*at)
+   amplitude=epsilon*cos(phase)
+   derivative=-epsilon*k_infty*(WallNormalX*ShockV-C_inf)*sin(phase)
+   wave_r(:,ny,:)=mach_ref*amplitude
+   wave_u(:,ny,:)=amplitude
+   wave_p(:,ny,:)=amplitude/mach_ref
+   wave_rt(:,ny,:)=mach_ref*derivative
+   wave_ut(:,ny,:)=derivative
+   wave_pt(:,ny,:)=derivative/mach_ref
+ endif
+ call sf_baseflow_residual_d(Ucons0,qt,ShockH,ht,ShockV,vt, &
+   far_r,wave_r,far_u,wave_u,same_zero,same_zero,same_zero,same_zero,far_p,wave_p, &
+   same_zero,wave_rt,same_zero,wave_ut,same_zero,same_zero,same_zero,same_zero,same_zero,wave_pt, &
+   nx_local,ny,nz_local,overlap,gamma,mach_ref,re_ref,csthlnd_ref,pr_ref,LaxFriSmall, &
+   wallsx,wallsy,wallsz,wallsxdxi,wallsydxi,wallszdxi,wallsxdzeta,wallsydzeta,wallszdzeta, &
+   wallnormalx,wallnormaly,wallnormalz,wallnormalxdxi,wallnormalydxi,wallnormalzdxi, &
+   wallnormalxdzeta,wallnormalydzeta,wallnormalzdzeta,heta,hetadxi,hetadeta,hetadzeta, &
+   ModelType,npx,npx0,Select_Scheme,twall,qr,acc_r,ar,ard,nx0,nxd,ny0,nyd,nz0,nzd,xt0,xtd,qb,qbd,diags)
+ endif
+ bad=0
+ if(.not.all(ieee_is_finite(acc_r(:,1:nx_local,:,1:nz_local))))bad=1
+ if(.not.all(ieee_is_finite(ard(1:nx_local,1:nz_local))))bad=1
+ call MPI_Allreduce(bad,global_bad,1,MPI_INTEGER,MPI_MAX,MPI_COMM_WORLD,ierr)
+ if(global_bad/=0)call MPI_Abort(MPI_COMM_WORLD,66,ierr)
+ end subroutine
+
+ subroutine evaluate_nonlinear(at,qt,ht,vt,forcing,measure_rate)
+ real(8),intent(in)::at,qt(5,ilo:ihi,ny,klo:khi),ht(ilo:ihi,klo:khi),vt(ilo:ihi,klo:khi)
+ logical,intent(in)::forcing,measure_rate
+ amplitude=0.d0;derivative=0.d0
+ if(forcing)then
+   x_shock=WallSX+WallNormalX*ht*Heta(:,ny,:)
+   phase=k_infty*(x_shock-1.d0-C_inf*at)
+   amplitude=epsilon*cos(phase)
+   derivative=-epsilon*k_infty*(WallNormalX*vt-C_inf)*sin(phase)
+ endif
+ far_r(:,ny,:)=rho_inf+mach_ref*amplitude
+ far_u(:,ny,:)=u_inf+amplitude
+ far_p(:,ny,:)=p_inf+amplitude/mach_ref
+ wave_rt(:,ny,:)=mach_ref*derivative
+ wave_ut(:,ny,:)=derivative
+ wave_pt(:,ny,:)=derivative/mach_ref
+ call sf_baseflow_residual(qt,ht,vt,far_r,far_u,same_zero,same_zero,far_p, &
+   wave_rt,wave_ut,same_zero,same_zero,wave_pt,nx_local,ny,nz_local,overlap, &
+   gamma,mach_ref,re_ref,csthlnd_ref,pr_ref,LaxFriSmall, &
+   wallsx,wallsy,wallsz,wallsxdxi,wallsydxi,wallszdxi,wallsxdzeta,wallsydzeta,wallszdzeta, &
+   wallnormalx,wallnormaly,wallnormalz,wallnormalxdxi,wallnormalydxi,wallnormalzdxi, &
+   wallnormalxdzeta,wallnormalydzeta,wallnormalzdzeta,heta,hetadxi,hetadeta,hetadzeta, &
+   ModelType,npx,npx0,Select_Scheme,twall,acc_r,ard,nx0,ny0,nz0,xt0,qb,diags,measure_rate,local_cfl_rate)
+ qr=acc_r;ar=ard
+ end subroutine evaluate_nonlinear
+
+ subroutine tangent_check
+ integer::i,j,k,m
+ real(8)::a,errors(2,2),global_errors(2,2),diag_now(3),shape
+ real(8),allocatable::rbase(:,:,:,:),abase(:,:),rnow(:,:,:,:),anow(:,:)
+ allocate(rbase,mold=Ucons0);allocate(rnow,mold=Ucons0)
+ allocate(abase,mold=ShockH);allocate(anow,mold=ShockH)
+ qdir=0.d0
+ do k=1,nz_local
+ do i=1,nx_local
+   shape=1.d0+.1d0*cos(2.d0*acos(-1.d0)*(K_offset(npz)+k-2)/Nz)
+   sd(i,k)=1.d-3*ShockH(i,k)*shape
+   vd(i,k)=2.d-3*shape
+   do j=1,ny
+     qdir(:,i,j,k)=1.d-2*shape*(1.d0+.1d0*Heta(i,j,k))*[1.d0,.1d0,.15d0,.2d0,1.5d0]
+   enddo
+ enddo
+ enddo
+ call evaluate(0.d0,qdir,sd,vd,.true.)
+ rbase=qr;abase=ar
+ do m=1,2
+   a=.1d0**m
+   qtrial=Ucons0+a*qdir
+   sd_trial=ShockH+a*sd
+   vd_trial=ShockV+a*vd
+   call sf_baseflow_residual(qtrial,sd_trial,vd_trial, &
+     far_r+a*wave_r,far_u+a*wave_u,same_zero,same_zero,far_p+a*wave_p, &
+     a*wave_rt,a*wave_ut,same_zero,same_zero,a*wave_pt, &
+     nx_local,ny,nz_local,overlap,gamma,mach_ref,re_ref,csthlnd_ref,pr_ref,LaxFriSmall, &
+     wallsx,wallsy,wallsz,wallsxdxi,wallsydxi,wallszdxi,wallsxdzeta,wallsydzeta,wallszdzeta, &
+     wallnormalx,wallnormaly,wallnormalz,wallnormalxdxi,wallnormalydxi,wallnormalzdxi, &
+     wallnormalxdzeta,wallnormalydzeta,wallnormalzdzeta,heta,hetadxi,hetadeta,hetadzeta, &
+     ModelType,npx,npx0,Select_Scheme,twall,rnow,anow,nx0,ny0,nz0,xt0,qb,diag_now,.false.,local_cfl_rate)
+   errors(1,m)=maxval(abs(rnow(:,1:nx_local,:,:)-rbase(:,1:nx_local,:,:)-a*acc_r(:,1:nx_local,:,:)))
+   errors(2,m)=maxval(abs(anow(1:nx_local,:)-abase(1:nx_local,:)-a*ard(1:nx_local,:)))
+ enddo
+ call MPI_Allreduce(errors,global_errors,4,MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ierr)
+ if(MyId==0)then
+   write(diagnostic_unit,*)'PHASE_TAYLOR_ABS_FLOW_AND_SHOCK',global_errors
+   write(diagnostic_unit,*)'PHASE_TAYLOR_ORDERS',log10(global_errors(:,1)/global_errors(:,2))
+   flush(diagnostic_unit)
+ endif
+ if(any(global_errors(:,2)<=0.d0))call MPI_Abort(MPI_COMM_WORLD,70,ierr)
+ if(any(abs(log10(global_errors(:,1)/global_errors(:,2))-2.d0)>.2d0))call MPI_Abort(MPI_COMM_WORLD,71,ierr)
+ end subroutine
+
+ subroutine rk4_start(t)
+ real(8),intent(in)::t
+ real(8)::a
+ integer::stage
+ qmean=acc_r;acc_h=vd;acc_a=ard
+ sd_trial=vd
+ half=.5d0*LNS_dt
+ do stage=2,4
+    a=half
+    if(stage==4)a=LNS_dt
+    qtrial=qdir+a*acc_r
+    sd_trial=sd+a*sd_trial
+    vd_trial=vd+a*ard
+    call evaluate(t+a,qtrial,sd_trial,vd_trial,.true.)
+    a=2.d0
+    if(stage==4)a=1.d0
+    qmean=qmean+a*acc_r
+    acc_h=acc_h+a*vd_trial
+    acc_a=acc_a+a*ard
+    sd_trial=vd_trial
+ enddo
+ qdir=qdir+LNS_dt*qmean/6.d0
+ sd=sd+LNS_dt*acc_h/6.d0
+ vd=vd+LNS_dt*acc_a/6.d0
+ end subroutine
+
+ subroutine adams_bashforth(here)
+ integer,intent(in)::here
+ integer::p,idx
+ if(screen_row)then
+   qmean(1,:,:,:)=0.d0
+   qmean(5,:,:,:)=0.d0
+   acc_h=0.d0
+   acc_a=0.d0
+ endif
+ do p=1,4
+    idx=modulo(here+1-p,4)
+    if(screen_row)then
+      qmean(1,:,:,:)=qmean(1,:,:,:)+weight(p)*hist_r(1,:,:,:,idx)
+      qmean(5,:,:,:)=qmean(5,:,:,:)+weight(p)*hist_r(5,:,:,:,idx)
+      acc_h=acc_h+weight(p)*hist_h(:,:,idx)
+      acc_a=acc_a+weight(p)*hist_a(:,:,idx)
+    endif
+    qdir=qdir+LNS_dt*weight(p)*hist_r(:,:,:,:,idx)
+    sd=sd+LNS_dt*weight(p)*hist_h(:,:,idx)
+    vd=vd+LNS_dt*weight(p)*hist_a(:,:,idx)
+ enddo
+ end subroutine
+
+
+ real(8) function wall_pressure_perturbation(i,k) result(p)
+ integer,intent(in)::i,k
+ real(8)::ub(3),bpressure,qrho
+ ub=Ucons0(2:4,i,1,k)/Ucons0(1,i,1,k)
+ if (nonlinear) then
+   qrho=qb(1,i,1,k)
+   bpressure=(gamma-1.d0)*(Ucons0(5,i,1,k)-.5d0*sum(ub*Ucons0(2:4,i,1,k)))
+   p=(gamma-1.d0)*(qb(5,i,1,k)-.5d0*sum(qb(2:4,i,1,k)**2)/qrho)-bpressure
+ else
+   p=(gamma-1.d0)*(qbd(5,i,1,k)-sum(ub*qbd(2:4,i,1,k))+.5d0*sum(ub*ub)*qbd(1,i,1,k))
+ endif
+ end function wall_pressure_perturbation
+
+ subroutine periodic_monitor(n)
+ integer,intent(in)::n
+ integer::j,m,i,k,gx,gz,ordinal,slot,cycle,station
+ real(8)::local(15),global(15),change,reference
+ if (phase_done.or.mod(n,StepsWriteData)/=0) return
+ ordinal=n/StepsWriteData
+ if (sample_start>=0) then
+   if (ordinal>=sample_start)then
+     if(nonlinear)then
+       call output_unsf_phase_vtk(n,n*LNS_dt,qb,Ucons0,sd,vd,ShockH,ShockV)
+     else
+       call write_3d_lns_sample(n)
+     endif
+     call observe(n)
+   endif
+   if (ordinal==sample_start+sample_periods*phase_count-1) phase_done=.true.
+   return
+ endif
+ slot=mod(ordinal,phase_count)+1
+ cycle=ordinal/phase_count
+ local=0.d0
+ ! Relative grid indices include upstream, middle and downstream stations.
+ ! Meridians span both principal axes and intermediate azimuths.
+ do j=1,3
+   gx=1+nint(real(Nx-1,8)*real(j,8)/4.d0)
+   i=gx-I_offset(npx)+1
+   if (i<1.or.i>nx_local) cycle
+   do m=1,5
+     gz=1+nint(real(Nz,8)*real(m-1,8)/8.d0)
+     k=gz-K_offset(npz)+1
+     if (k<1.or.k>nz_local) cycle
+     station=(j-1)*5+m
+     local(station)=wall_pressure_perturbation(i,k)
+   enddo
+ enddo
+ call MPI_Allreduce(local,global,15,MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ierr)
+ phase_trace(:,slot)=global
+ if (slot/=phase_count) return
+ if (cycle>0) then
+   change=0.d0
+   do station=1,15
+     reference=max(1.d-12,1.d-5*epsilon,sqrt(sum(previous_trace(station,:)**2)))
+     change=max(change,sqrt(sum((phase_trace(station,:)-previous_trace(station,:))**2))/reference)
+   enddo
+   if (change<=.01d0.and.maxval(abs(phase_trace))>=1.d-3*epsilon) then
+     stable_cycles=stable_cycles+1
+   else
+     stable_cycles=0
+   endif
+   if(MyId==0)write(diagnostic_unit,*)'PHASE_PERIODIC_CHECK',cycle+1,change,stable_cycles
+   if (stable_cycles>=Phase_Stable_Matches) then
+     sample_start=(cycle+1)*phase_count
+     if(MyId==0)write(diagnostic_unit,*)'PHASE_SAMPLING_ENABLED',sample_start*StepsWriteData
+   endif
+ endif
+ previous_trace=phase_trace
+ if(MyId==0)flush(diagnostic_unit)
+ end subroutine periodic_monitor
+
+
+ subroutine observe(n)
+ integer,intent(in)::n
+ integer::i,k
+ real(8)::p_loc,p_peak
+ p_loc=0.d0
+ do k=1,nz_local
+ do i=1,nx_local
+   p_loc=max(p_loc,abs(wall_pressure_perturbation(i,k)))
+ enddo
+ enddo
+ call MPI_Allreduce(p_loc,p_peak,1,MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ierr)
+ if(MyId==0)then
+   write(diagnostic_unit,*)'PHASE_OBSERVATION',n,n*LNS_dt,p_peak
+   flush(diagnostic_unit)
+ endif
+ end subroutine
+
+ subroutine write_3d_lns_sample(n)
+ integer,intent(in)::n
+ integer::i,j,k
+ real(8)::fields(6,nx_local,ny,nz_local),base_velocity(3),base_pressure,base_temperature,inverse_density
+
+ do k=1,nz_local
+ do j=1,ny
+ do i=1,nx_local
+   inverse_density=1.d0/qb(1,i,j,k)
+   base_velocity=qb(2:4,i,j,k)*inverse_density
+   base_pressure=(gamma-1.d0)*(qb(5,i,j,k)-.5d0*dot_product(base_velocity,qb(2:4,i,j,k)))
+   base_temperature=gamma*mach_ref**2*base_pressure*inverse_density
+   call CVtoU_pert(qb(1,i,j,k),base_velocity(1),base_velocity(2),base_velocity(3),base_pressure,qbd(:,i,j,k), &
+                  fields(1,i,j,k),fields(2,i,j,k),fields(3,i,j,k),fields(4,i,j,k),fields(5,i,j,k))
+   fields(6,i,j,k)=(gamma*mach_ref**2*fields(5,i,j,k)-base_temperature*fields(1,i,j,k))*inverse_density
+ enddo
+ enddo
+ enddo
+ call output_phase_vtk(n,n*LNS_dt,fields,sd(1:nx_local,1:nz_local),vd(1:nx_local,1:nz_local), &
+      ShockH(1:nx_local,1:nz_local))
+ end subroutine write_3d_lns_sample
+
+ subroutine phase_checkpoint_path(n,suffix,name)
+ integer,intent(in)::n
+ character(*),intent(in)::suffix
+ character(*),intent(out)::name
+ character(14)::prefix
+ prefix=PertForContinue
+ if(nonlinear)prefix=FilesForContinue
+ write(name,'(a,"/",a,"_",i8.8,"_",i5.5,a)')trim(result_dir),trim(prefix),n,MyId,suffix
+ end subroutine phase_checkpoint_path
+
+ subroutine restore_phase_checkpoint(n,legacy_state)
+ integer,intent(out)::n
+ logical,intent(out)::legacy_state
+ integer::unit,next_step,status
+ character(200)::data_path
+
+ inquire(file=trim(result_dir)//'/restart_meta.dat',exist=resume_exists)
+ legacy_state=.not.resume_exists
+ if(resume_exists)then
+   call restore_transient_checkpoint(next_step,StepsWriteData)
+   n=next_step-1
+   call phase_checkpoint_path(n,'.flowsfg',data_path)
+   call open_phase_checkpoint(data_path,n,unit)
+   read(unit,iostat=status)qdir,hist_r
+   close(unit)
+   call check_phase_io(status,data_path)
+   call phase_checkpoint_path(n,'.shksfg',data_path)
+   call open_phase_checkpoint(data_path,n,unit)
+   read(unit,iostat=status)sd,vd,hist_h,hist_a,sample_start,stable_cycles,phase_trace,previous_trace
+ else
+   ! Former releases stored both rank arrays in one stream and used a separate step pointer.
+   read_result_dir=result_dir
+   inquire(file=trim(result_dir)//'/phase_resume_step.txt',exist=resume_exists)
+   if(nonlinear.and..not.resume_exists)read_result_dir='LNSResults'
+   data_path=trim(read_result_dir)//'/phase_resume_step.txt'
+   open(newunit=unit,file=data_path,status='old',action='read',iostat=status)
+   call check_phase_io(status,data_path)
+   read(unit,*,iostat=status)n
+   close(unit)
+   call check_phase_io(status,data_path)
+   if(n<3.or.n>LNS_Steps_Max)call check_phase_io(1,data_path)
+   write(data_path,'(a,"/phase_checkpoint_",i8.8,"_",i5.5,a)')trim(read_result_dir),n,MyId,'.bin'
+   call open_phase_checkpoint(data_path,n,unit)
+   read(unit,iostat=status)qdir,sd,vd,hist_r,hist_h,hist_a,sample_start,stable_cycles,phase_trace,previous_trace
+ endif
+ close(unit)
+ call check_phase_io(status,data_path)
+ end subroutine restore_phase_checkpoint
+
+ subroutine open_phase_checkpoint(path,n,unit)
+ character(*),intent(in)::path
+ integer,intent(in)::n
+ integer,intent(out)::unit
+ integer::status,read_step,nx_rank,ny_rank,nz_rank,npx_check,npz_check
+ real(8)::dt_check
+
+ open(newunit=unit,file=path,form='unformatted',access='stream',status='old',action='read',iostat=status)
+ call check_phase_io(status,path)
+ read(unit,iostat=status)read_step,nx_rank,ny_rank,nz_rank,npx_check,npz_check,dt_check
+ call check_phase_io(status,path)
+ if(read_step/=n.or.nx_rank/=nx_local.or.ny_rank/=ny.or.nz_rank/=nz_local.or. &
+    npx_check/=npx0.or.npz_check/=npz0.or.dt_check/=LNS_dt)call check_phase_io(1,path)
+ end subroutine open_phase_checkpoint
+
+ subroutine check_phase_io(status,path)
+ integer,intent(in)::status
+ character(*),intent(in)::path
+ if(status==0)return
+ write(*,'(a,i0,2a)')'Invalid or incomplete checkpoint for MPI rank ',MyId,': ',trim(path)
+ call MPI_Abort(MPI_COMM_WORLD,64,ierr)
+ end subroutine check_phase_io
+
+ subroutine checkpoint(n)
+ integer,intent(in)::n
+ integer::unit,status,close_status
+ character(200)::data_path
+
+ call phase_checkpoint_path(n,'.flowsfg',data_path)
+ open(newunit=unit,file=data_path,form='unformatted',access='stream',status='replace',action='write',iostat=status)
+ call check_phase_io(status,data_path)
+ write(unit,iostat=status)n,nx_local,ny,nz_local,npx0,npz0,LNS_dt,qdir,hist_r
+ close(unit,iostat=close_status)
+ call check_phase_io(status,data_path)
+ call check_phase_io(close_status,data_path)
+ call phase_checkpoint_path(n,'.shksfg',data_path)
+ open(newunit=unit,file=data_path,form='unformatted',access='stream',status='replace',action='write',iostat=status)
+ call check_phase_io(status,data_path)
+ write(unit,iostat=status)n,nx_local,ny,nz_local,npx0,npz0,LNS_dt,sd,vd,hist_h,hist_a, &
+      sample_start,stable_cycles,phase_trace,previous_trace
+ close(unit,iostat=close_status)
+ call check_phase_io(status,data_path)
+ call check_phase_io(close_status,data_path)
+ call write_transient_checkpoint(n,StepsWriteData)
+ end subroutine checkpoint
+subroutine allocate_grid_only
+ integer::nx_min,nx_max,nz_min,nz_max,nz_total_max
+ nx_min=1-overlap;nx_max=nx_local+overlap
+ nz_min=1-overlap;nz_max=nz_local+overlap;nz_total_max=Nz+overlap
+ allocate(Sxi_Surface(nx_min:nx_max,nz_min:nz_max))
+ Sxi_Surface=0.d0
+ allocate(Sxi_Surface_total(nx_min:nx_max,nz_min:nz_total_max))
+ Sxi_Surface_total=0.d0
+ allocate(WallSX(nx_min:nx_max,nz_min:nz_max))
+ WallSX=0.d0
+ allocate(WallSY(nx_min:nx_max,nz_min:nz_max))
+ WallSY=0.d0
+ allocate(WallSZ(nx_min:nx_max,nz_min:nz_max))
+ WallSZ=0.d0
+ allocate(WallSXdxi(nx_min:nx_max,nz_min:nz_max))
+ WallSXdxi=0.d0
+ allocate(WallSYdxi(nx_min:nx_max,nz_min:nz_max))
+ WallSYdxi=0.d0
+ allocate(WallSZdxi(nx_min:nx_max,nz_min:nz_max))
+ WallSZdxi=0.d0
+ allocate(WallSXdzeta(nx_min:nx_max,nz_min:nz_max))
+ WallSXdzeta=0.d0
+ allocate(WallSYdzeta(nx_min:nx_max,nz_min:nz_max))
+ WallSYdzeta=0.d0
+ allocate(WallSZdzeta(nx_min:nx_max,nz_min:nz_max))
+ WallSZdzeta=0.d0
+ allocate(WALLSX_total(nx_min:nx_max,nz_min:nz_total_max))
+ WALLSX_total=0.d0
+ allocate(WALLSY_total(nx_min:nx_max,nz_min:nz_total_max))
+ WALLSY_total=0.d0
+ allocate(WALLSZ_total(nx_min:nx_max,nz_min:nz_total_max))
+ WALLSZ_total=0.d0
+ allocate(WALLSXdxi_total(nx_min:nx_max,nz_min:nz_total_max))
+ WALLSXdxi_total=0.d0
+ allocate(WALLSYdxi_total(nx_min:nx_max,nz_min:nz_total_max))
+ WALLSYdxi_total=0.d0
+ allocate(WALLSZdxi_total(nx_min:nx_max,nz_min:nz_total_max))
+ WALLSZdxi_total=0.d0
+ allocate(WALLSXdzeta_total(nx_min:nx_max,nz_min:nz_total_max))
+ WALLSXdzeta_total=0.d0
+ allocate(WALLSYdzeta_total(nx_min:nx_max,nz_min:nz_total_max))
+ WALLSYdzeta_total=0.d0
+ allocate(WALLSZdzeta_total(nx_min:nx_max,nz_min:nz_total_max))
+ WALLSZdzeta_total=0.d0
+ allocate(WallNormalX(nx_min:nx_max,nz_min:nz_max))
+ WallNormalX=0.d0
+ allocate(WallNormalY(nx_min:nx_max,nz_min:nz_max))
+ WallNormalY=0.d0
+ allocate(WallNormalZ(nx_min:nx_max,nz_min:nz_max))
+ WallNormalZ=0.d0
+ allocate(WallNormalXdxi(nx_min:nx_max,nz_min:nz_max))
+ WallNormalXdxi=0.d0
+ allocate(WallNormalYdxi(nx_min:nx_max,nz_min:nz_max))
+ WallNormalYdxi=0.d0
+ allocate(WallNormalZdxi(nx_min:nx_max,nz_min:nz_max))
+ WallNormalZdxi=0.d0
+ allocate(WallNormalXdzeta(nx_min:nx_max,nz_min:nz_max))
+ WallNormalXdzeta=0.d0
+ allocate(WallNormalYdzeta(nx_min:nx_max,nz_min:nz_max))
+ WallNormalYdzeta=0.d0
+ allocate(WallNormalZdzeta(nx_min:nx_max,nz_min:nz_max))
+ WallNormalZdzeta=0.d0
+ allocate(WallNormalX_total(nx_min:nx_max,nz_min:nz_total_max))
+ WallNormalX_total=0.d0
+ allocate(WallNormalY_total(nx_min:nx_max,nz_min:nz_total_max))
+ WallNormalY_total=0.d0
+ allocate(WallNormalZ_total(nx_min:nx_max,nz_min:nz_total_max))
+ WallNormalZ_total=0.d0
+ allocate(WallNormalXdxi_total(nx_min:nx_max,nz_min:nz_total_max))
+ WallNormalXdxi_total=0.d0
+ allocate(WallNormalYdxi_total(nx_min:nx_max,nz_min:nz_total_max))
+ WallNormalYdxi_total=0.d0
+ allocate(WallNormalZdxi_total(nx_min:nx_max,nz_min:nz_total_max))
+ WallNormalZdxi_total=0.d0
+ allocate(WallNormalXdzeta_total(nx_min:nx_max,nz_min:nz_total_max))
+ WallNormalXdzeta_total=0.d0
+ allocate(WallNormalYdzeta_total(nx_min:nx_max,nz_min:nz_total_max))
+ WallNormalYdzeta_total=0.d0
+ allocate(WallNormalZdzeta_total(nx_min:nx_max,nz_min:nz_total_max))
+ WallNormalZdzeta_total=0.d0
+ allocate(Heta(nx_min:nx_max,1:Ny,nz_min:nz_max))
+ Heta=0.d0
+ allocate(HetaDxi(nx_min:nx_max,1:Ny,nz_min:nz_max))
+ HetaDxi=0.d0
+ allocate(HetaDeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
+ HetaDeta=0.d0
+ allocate(HetaDzeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
+ HetaDzeta=0.d0
+ allocate(HetaDxi_total(nx_min:nx_max,1:Ny,nz_min:nz_total_max))
+ HetaDxi_total=0.d0
+ allocate(HetaDeta_total(nx_min:nx_max,1:Ny,nz_min:nz_total_max))
+ HetaDeta_total=0.d0
+ allocate(HetaDzeta_total(nx_min:nx_max,1:Ny,nz_min:nz_total_max))
+ HetaDzeta_total=0.d0
+ allocate(X_grid(nx_min:nx_max,1:Ny,nz_min:nz_max))
+ X_grid=0.d0
+ allocate(Y_grid(nx_min:nx_max,1:Ny,nz_min:nz_max))
+ Y_grid=0.d0
+ allocate(Z_grid(nx_min:nx_max,1:Ny,nz_min:nz_max))
+ Z_grid=0.d0
+ allocate(X_grid_total(nx_min:nx_max,1:Ny,nz_min:nz_total_max))
+ X_grid_total=0.d0
+ allocate(Y_grid_total(nx_min:nx_max,1:Ny,nz_min:nz_total_max))
+ Y_grid_total=0.d0
+ allocate(Z_grid_total(nx_min:nx_max,1:Ny,nz_min:nz_total_max))
+ Z_grid_total=0.d0
+ allocate(Ucons0(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+ Ucons0=0.d0
+ allocate(ShockH(nx_min:nx_max,nz_min:nz_max))
+ ShockH=0.d0
+ allocate(ShockV(nx_min:nx_max,nz_min:nz_max))
+ ShockV=0.d0
+ allocate(ShockH_total(nx_min:nx_max,nz_min:nz_total_max))
+ ShockH_total=0.d0
+ allocate(ShockV_total(nx_min:nx_max,nz_min:nz_total_max))
+ ShockV_total=0.d0
+end subroutine allocate_grid_only
+end subroutine Phase_Locked_Solver

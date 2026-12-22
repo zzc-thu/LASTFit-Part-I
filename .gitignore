@@ -33,3 +33,5 @@ __pycache__/
 .DS_Store
 Thumbs.db
 *~
+/LastFit1
+/build/

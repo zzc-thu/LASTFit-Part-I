@@ -1,9 +1,5 @@
 # LASTFit Part I
 
-**Current solver** - Build the [maintained Part1 source](Part1/README.md) with `cd Part1 && make`. The steady methods are RK4 (1), DPLUR (2) and unpreconditioned GMRES (3).
-
-The root build, examples and instructions below are retained for reproducing the earlier release.
-
 ```text
  _        _    ____ _____ _____ _ _
 | |      / \  / ___|_   _|  ___(_) |_
@@ -24,14 +20,21 @@ evolution in a shared moving-shock framework with high-order finite differences.
 
 ## Build and Run
 
-Requires a Linux toolchain with GNU Make, MPI Fortran, and BLAS/LAPACK.
+Build with Intel MPI, Intel Fortran and MKL using `make` at the repository root.
+Run `LastFit1` from a case directory containing Config.cfg, INIT, JACO,
+CheckFiles and RESU_STEADY. Match the number of MPI ranks to npx0 * npz0.
 
-```bash
-make -C src
-```
+The steady solver selector Select_Kind_Solver accepts three values.
 
-The executable is `src/SFSolver`. The [usage guide](docs/usage.md) covers
-compiler options, isolated run directories, and restart staging.
+| Value | Method |
+| --- | --- |
+| 1 | RK4 |
+| 2 | DPLUR |
+| 3 | GMRES without preconditioning |
+
+Omit Select_Kind_Precon_Solver or set it to 0. Nonzero values are rejected.
+DPLUR on a polar grid requires even Nz for the opposite azimuth mapping.
+Rebuild in a fresh build directory when switching versions.
 
 ## Examples
 
@@ -48,14 +51,14 @@ inputs. See the [case index](example/README.md) for data scope.
 Representative solver output is supplied in `output/` for field inspection.
 Postprocessed spectra, harmonic maps and plotting datasets are not distributed.
 
-Follow the commands in each case README to copy the configuration and required
-restart or base-flow inputs into a separate run directory and launch MPI.
-Consult the verification scope before interpreting numerical results.
+The case instructions and verification records describe the earlier release.
+To reproduce those runs with the matching source and build instructions, use
+`git worktree add --detach ../LASTFit-examples 76919fe` and work in that directory.
+Check input compatibility before using these data with the current solver.
 
 ## Documentation
 
 - [Build and execution](docs/usage.md)
-- [Source modules](src/README.md)
 - [Verification status](docs/verification.md)
 - [Citation metadata](CITATION.cff)
 

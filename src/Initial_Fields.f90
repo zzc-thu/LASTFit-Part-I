@@ -1,10 +1,11 @@
 subroutine Initial_Fields
   ! Module dependencies
+  use SF_CFD_Global, only: flow_restart_directory,starts_unsteady_from_steady,Phase_Locked
   use SF_Constant,   only: ik,rk,NumVar,FilesForContinue,pi,Unsteady_NS_Analysis
   use SF_CFD_Global, only: IF_Continue_Calculate,nx_local,nz_local,&
                            Ny,Sxi_Surface,TWall,Re_Ref,CSTHLND_REF,&
                            P_INF,T0_INF,Gamma,Mach_Ref,Mach_Normal
-  use MPI_GLOBAL,    only: MyId,ierr,MPI_COMM_WORLD
+  use MPI_GLOBAL,    only: MyId,ierr,MPI_COMM_WORLD,MPI_Abort
 
   ! some arrays and vectors
   use SF_CFD_Global, only: U,V,W,P,T,Rho,Ucons0,&
@@ -14,7 +15,7 @@ subroutine Initial_Fields
                            BigU_Xi,BigU_Eta,BigU_Zeta,Cs,Mu,&
                            SHockH,ShockV,x_grid,y_grid,z_grid,&
                            Ucons0_steady,x_grid_steady,y_grid_steady,z_grid_steady,&
-                           ShockH_steady,ShockV_steady,AnalysisType,Iteration
+                           ShockH_steady,ShockV_steady,AnalysisType,Iteration,Iteration_start
 
   ! some subroutines and functions
   use MPI_GLOBAL,     only: Parallel_Exchange,MPI_Barrier,&
@@ -24,7 +25,7 @@ subroutine Initial_Fields
 
   implicit none
   ! Local variables
-  logical:: dir_exists
+  logical:: dir_exists, from_steady
   character(len=100)::FILENAME_FLOW
   character(len=100)::FILENAME_SHK
   integer(kind=ik ):: ic,jc,kc 
@@ -36,25 +37,34 @@ subroutine Initial_Fields
   real( kind = rk ):: tempP,tempT,indexJ
 
 
- If(IF_Continue_Calculate == 1) then
+ from_steady = starts_unsteady_from_steady()
+ if (IF_Continue_Calculate == 1 .or. from_steady) then
     ! Here we read the initial fields from previous simulation
     ! in order to increase the efficient of the simulation
     ! all the processes read the sepearated files simultaneously
     if(MyId == 0) then
-      write(*,'(A)')"We are reading the initial fields from previous simulation"
-      inquire(file="./RESU/SF_Results00000.flowsfg", exist=dir_exists)
+      if (from_steady) then
+        write(*,'(A)')"We are reading the Steady fields from previous simulation"
+      else
+        write(*,'(A)')"Reading initial fields from "//trim(flow_restart_directory())
+      end if
+      inquire(file=trim(flow_restart_directory())//'/SF_Results00000.flowsfg', exist=dir_exists)
        if (.not. dir_exists) then
-         write(*,'(A)')"The CONT file does not exist, you should start a new simulation"
-          stop
+         write(*,'(A)')"Missing initial flow file: "//trim(flow_restart_directory())//'/SF_Results00000.flowsfg'
+         call MPI_Abort(MPI_COMM_WORLD,11,ierr)
        else
-         write(*,'(A)')"The CONT file exists, we will read the initial fields from it"
+         if (from_steady) then
+           write(*,'(A)')"The CONT file exists, we will read the steady state from it"
+         else
+           write(*,'(A)')"The CONT file exists, we will read the initial fields from it"
+         end if
        end if     
     endif
     
     CALL MPI_Barrier(MPI_COMM_WORLD,ierr);
       
       ! Read the previous results
-      write(filename_flow,'(A,A,I5.5,A)')'RESU/',trim(FilesForContinue),MyId,'.flowsfg'
+      write(filename_flow,'(A,"/",A,I5.5,A)')trim(flow_restart_directory()),trim(FilesForContinue),MyId,'.flowsfg'
       if(MyId == 0 ) write(*,*)"Reading flow"
       open(112,file=filename_flow,form='unformatted',status='old')
        read(112)Ucons0
@@ -74,7 +84,7 @@ subroutine Initial_Fields
       enddo
 
       ! Read the previous shock informations
-      write(filename_shk,'(A,A,I5.5,A)')'RESU/',trim(FilesForContinue),MyId,'.shksfg'
+      write(filename_shk,'(A,"/",A,I5.5,A)')trim(flow_restart_directory()),trim(FilesForContinue),MyId,'.shksfg'
      if(MyId == 0 ) write(*,*)"Reading ShockH and ShockV"
      open(113,file=filename_shk,form='unformatted',status='old')
       read(113)ShockH
@@ -85,7 +95,12 @@ subroutine Initial_Fields
       call Calculate_Jaco
       
     if(MyId == 0) then
-      write(*,'(A)')"We have read the initial fields from previous simulation"
+      if (from_steady) then
+        write(*,'(A)')"We have read the steady fields from previous simulation"
+        write(*,'(A)')"========================================================================================="
+      else
+        write(*,'(A)')"We have read the initial fields from previous simulation"
+      end if
     end if
 
 
@@ -224,6 +239,6 @@ subroutine Initial_Fields
     call Parallel_Exchange_Surface(ShockH)
     call Parallel_Exchange_Surface(ShockV)
 
-  call output_results  
+  if(.not.Phase_Locked.and.(AnalysisType/=Unsteady_NS_Analysis.or.Iteration_start<=1))call output_results
 
 end subroutine Initial_Fields

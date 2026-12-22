@@ -38,14 +38,9 @@ MODULE SF_Constant
   INTEGER( kind = ik ), PARAMETER::     RK4_Methods = 1_ik
   INTEGER( kind = ik ), PARAMETER::   DPLUR_Methods = 2_ik
   INTEGER( kind = ik ), PARAMETER::   GMRES_Methods = 3_ik
-  INTEGER( kind = ik ), PARAMETER::MultiGridMethods = 4_ik
   
   INTEGER( kind = ik ), PARAMETER:: dplur_sub_iter  = 3_ik
 
-  ! Define the Precondition Solver
-  INTEGER( kind = ik ), PARAMETER::      No_precond = 0_ik
-  INTEGER( kind = ik ), PARAMETER::    DPLR_precond = 1_ik
-  INTEGER( kind = ik ), PARAMETER::MultGrid_precond = 2_ik
 
   ! Define the spatial scheme
   INTEGER( kind = ik ), PARAMETER::     first_order = 1_ik  ! 1st + 2nd order

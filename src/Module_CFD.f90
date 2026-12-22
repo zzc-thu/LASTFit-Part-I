@@ -1,6 +1,6 @@
 MODULE SF_CFD_Global
   use SF_Constant, only: ik,rk,NumVar
-  use SF_Constant, only: LNS_Analysis,Unsteady_NS_Analysis,RK4_Methods,GMRES_Methods
+  use SF_Constant, only: LNS_Analysis,Unsteady_NS_Analysis,Steady_NS_Analysis
   implicit none
   
   LOGICAL             :: IfConverge=.FALSE. ! logical judge of the converge
@@ -81,7 +81,7 @@ MODULE SF_CFD_Global
   ! All the logical integer index is putted here
   INTEGER( kind = ik ):: IF_Continue_Calculate      ! Select new calculation or continue
   INTEGER( kind = ik ):: Select_Kind_Solver         ! Select flow solver
-  INTEGER( kind = ik ):: Select_Kind_Precon_Solver  ! Select Precondition solver 
+  INTEGER( kind = ik ):: Select_Kind_Precon_Solver=0_ik ! Legacy input, only zero is valid 
   INTEGER( kind = ik ):: Output_Residual_Mode       ! Select brief / detail residual output
   
   ! Define the Scheme selection
@@ -376,7 +376,7 @@ MODULE SF_CFD_Global
 
   ! parameters used for Perturbation
   INTEGER( kind = ik )                              :: Pert_Type                   ! Select mode of perturbation
-  INTEGER( kind = rk )                              :: LNS_STEPS_MAX
+  INTEGER( kind = ik )                              :: LNS_STEPS_MAX
   INTEGER( kind = ik )                              :: IF_Continue_LNS
   REAL( kind = rk )                                 :: k_infty
   REAL( kind = rk )                                 :: epsilon  
@@ -430,7 +430,36 @@ MODULE SF_CFD_Global
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)    :: P0_interp             ! Interpolated Pressure from steady state
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)    :: T0_interp             ! Interpolated Temperature from steady state
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:)        :: etaSC               
+    logical :: Phase_Locked=.false.
+    integer(ik) :: Phase_Sample_Periods=3_ik, Phase_Stable_Matches=1_ik
+
     contains
+
+    function flow_results_directory() result(path)
+      character(12) :: path
+      select case(AnalysisType)
+      case(Steady_NS_Analysis)
+        path='RESU_STEADY'
+      case(LNS_Analysis)
+        path='LNSResults'
+      case default
+        path='RESU'
+      end select
+    end function flow_results_directory
+
+    logical function starts_unsteady_from_steady()
+      starts_unsteady_from_steady = AnalysisType==Unsteady_NS_Analysis .and. IF_Continue_Calculate==0
+    end function starts_unsteady_from_steady
+
+    function flow_restart_directory() result(path)
+      character(12) :: path
+      logical :: exists
+      path=flow_results_directory()
+      if(AnalysisType==LNS_Analysis.or.starts_unsteady_from_steady())path='RESU_STEADY'
+      if(AnalysisType/=Steady_NS_Analysis)return
+      inquire(file=trim(path)//'/SF_Results00000.flowsfg',exist=exists)
+      if(.not.exists)path='RESU'
+    end function flow_restart_directory
 
 SUBROUTINE Initilize_SFSolver
   use SF_Constant,only:overLap,MaxKrylovSubSpace
@@ -448,7 +477,7 @@ SUBROUTINE Initilize_SFSolver
   nz_max = nz_local + overLap
   nz_total_max = Nz + overLap
 
-  Nsize = Nx * (Ny - 1) * Nz * NumVar             ! 除开激波边界外的变量个数
+  Nsize = nx_local * (Ny - 1) * nz_local * NumVar             ! 除开激波边界外的变量个数
   Nsize = Nsize + nx_local * nz_local             ! 激波高度的变量个数
   Nsize = Nsize + nx_local * nz_local             ! 激波速度的变量个数
   
@@ -1030,8 +1059,6 @@ SUBROUTINE Initilize_SFSolver
   ALLOCATE(DIAG(nx_min:nx_max,1:Ny,nz_min:nz_max))
 
   DIAG = 0.d0;
-  ! DIAG is shared with CFL time stepping; flux Jacobians are implicit-only.
-  if(Select_Kind_Solver /= RK4_Methods .and. AnalysisType /= LNS_Analysis) then
 
   ALLOCATE(DFhatDU(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(DGhatDU(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
@@ -1070,7 +1097,6 @@ SUBROUTINE Initilize_SFSolver
   DvisHhatDpxi = 0.d0;
   DvisHhatDpet = 0.d0;
   DvisHhatDpzt = 0.d0;
-  endif
   
   ALLOCATE(dUconsRK1(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(dUconsRK2(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
@@ -1247,7 +1273,6 @@ SUBROUTINE Initilize_SFSolver
   DU_Deta = 0.d0;
  
   !这里存储的是三对角块矩阵的LU分解的结果，这里我们分解的形式是单位上三角矩阵和下三角矩阵
-  if(Select_Kind_Solver /= RK4_Methods .and. AnalysisType /= LNS_Analysis) then
   ALLOCATE(L_LUall(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(D_LUall(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(U_LUall(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
@@ -1255,7 +1280,6 @@ SUBROUTINE Initilize_SFSolver
   L_LUall = 0.d0;
   D_LUall = 0.d0;
   U_LUall = 0.d0;
-  endif
 
   ALLOCATE(L_LUacUm(1:NumVar,nx_min:nx_max,nz_min:nz_max))
   ALLOCATE(L_LUacUs(1:NumVar,nx_min:nx_max,nz_min:nz_max))
@@ -1393,7 +1417,6 @@ SUBROUTINE Initilize_SFSolver
    DeltaSolu = 0.d0;
 
   ! Gmres
-  if(Select_Kind_Solver == GMRES_Methods .and. AnalysisType /= LNS_Analysis) then
   ALLOCATE(BSS_A(nx_min:nx_max,nz_min:nz_max,MaxKrylovSubSpace+1))
   ALLOCATE(BSS_V(nx_min:nx_max,nz_min:nz_max,MaxKrylovSubSpace+1))
   ALLOCATE(BSS_U(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max,MaxKrylovSubSpace+1))
@@ -1409,7 +1432,6 @@ SUBROUTINE Initilize_SFSolver
   HessenbergMat = 0.d0;
   Givens = 0.d0;
   Ve = 0.d0;
-  endif
 
   !
 
@@ -1762,13 +1784,10 @@ SUBROUTINE Finilize_SFSolver
   deallocate(ShockHdxi,ShockVdxi,ShockHdzeta,ShockVdzeta)
   deallocate(ShockNormalX,ShockNormalY,ShockNormalZ,ShockXtau,ShockYtau,ShockZtau)
   deallocate(LeftEigenVectorsEta)
-  deallocate(DIAG)
-  if(allocated(DFhatDU)) then
-  deallocate(DFhatDU,DGhatDU,DHhatDU)
+  deallocate(DIAG,DFhatDU,DGhatDU,DHhatDU)
   deallocate(DvisFhatDp,DvisFhatDpxi,DvisFhatDpet,DvisFhatDpzt)
   deallocate(DvisGhatDp,DvisGhatDpxi,DvisGhatDpet,DvisGhatDpzt)
   deallocate(DvisHhatDp,DvisHhatDpxi,DvisHhatDpet,DvisHhatDpzt)
-  endif
   deallocate(dUconsRK1,dUconsRK2,dUconsRK3,dUconsRK4)
   deallocate(Ucons_RK1,Ucons_RK2,Ucons_RK3)
   deallocate(ShockAc_RK1,ShockAc_RK2,ShockAc_RK3,ShockAc_RK4)
@@ -1791,7 +1810,7 @@ SUBROUTINE Finilize_SFSolver
   deallocate(DG_IMDxi, DG_IMDeta, DG_IMDzeta)
   deallocate(DH_IMDxi, DH_IMDeta, DH_IMDzeta)
   deallocate(DU_Deta)
-  if(allocated(L_LUall)) deallocate(L_LUall,D_LUall,U_LUall)
+  deallocate(L_LUall,D_LUall,U_LUall)
   deallocate(L_LUacUm,L_LUacUs)
   deallocate(L_LUacH,L_LUacD)
   deallocate(IPIV)
@@ -1814,9 +1833,6 @@ SUBROUTINE Finilize_SFSolver
   deallocate( BDUSDV)
   deallocate( CDUSDV,CDUSDV_xi,CDUSDV_zeta)
   deallocate( RHS_Krylov, DeltaSolu) 
-  if(allocated(BSS_U)) then
-    deallocate(BSS_A,BSS_V,BSS_U,HessenbergMat,Givens,Ve)
-  endif
 
     
     DEALLOCATE(Rho0)
@@ -1856,6 +1872,10 @@ SUBROUTINE Finilize_SFSolver
     DEALLOCATE(LNS_CVp2)
     DEALLOCATE(LNS_CVp3)
     
+    Deallocate(LNS_CVp0)
+    DEALLOCATE(LNS_CVp1)
+    DEALLOCATE(LNS_CVp2)
+    DEALLOCATE(LNS_CVp3)
     DEALLOCATE(LNS_CVp4)
     DEALLOCATE(AB_Sum_CVp0)
 
@@ -1953,6 +1973,7 @@ SUBROUTINE Finilize_SFSolver
     DEALLOCATE(z_grid_interp)
     
     DEALLOCATE(Hdst_interp)
+    DEALLOCATE(Hdst_steady)
     DEALLOCATE(etaSC)
     
   endif

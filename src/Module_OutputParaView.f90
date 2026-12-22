@@ -6,7 +6,7 @@ Module OutputParaView
   use SF_Constant, only: ik,rk 
 
   ! define the output dimensional variables from global variables
-  use SF_CFD_Global,only: Nx,Ny,Nz,nx_local,nz_local,OutputFileNo
+  use SF_CFD_Global,only: Nx,Ny,Nz,nx_local,nz_local,OutputFileNo,flow_results_directory
   ! define the output array variables from global variables
   use SF_CFD_Global,only: X_grid,Y_grid,Z_grid,x_grid_steady,y_grid_steady,z_grid_steady,&
                           x_grid_interp,y_grid_interp,z_grid_interp
@@ -23,8 +23,16 @@ Module OutputParaView
   
   integer( kind = ik ),parameter:: npy0 = 1
   integer( kind = ik ),parameter:: npy = 0
+  private :: checkpoint_only_output,lns_phase_extent,copy_lns_vtk_scalar,check_lns_vtk_io,phase_vtk_prefix
 
-  contains 
+  contains
+
+  logical function checkpoint_only_output()
+    character(1) :: value
+    integer :: flag_status
+    call get_environment_variable('LASTFIT_CHECKPOINT_ONLY',value,status=flag_status)
+    checkpoint_only_output=(flag_status == 0 .and. value == '1')
+  end function checkpoint_only_output
 
   subroutine output_initial_grid
       implicit none
@@ -37,6 +45,7 @@ Module OutputParaView
       integer(kind = ik)::j_local_start,j_local_end
       integer(kind = ik)::k_local_start,k_local_end
   
+     if(checkpoint_only_output())return
       ! output the initial grid .pvts file
       if(myid == 0) then
        !inquire(file="INIT", exist=dir_exists)
@@ -64,10 +73,7 @@ Module OutputParaView
     
     if( if_parallel) then  
      !Output the VTS files, we have 9 cases, we need to handle all the things
-     if(npx0 == 1) then
-       i_local_start = 1
-       i_local_end = nx_local
-     else if(npx == 0) then
+     if(npx == 0) then
        global_Iend   = global_Iend + 1;   
        i_local_start = 1; 
        i_local_end = nx_local + 1;
@@ -85,10 +91,7 @@ Module OutputParaView
        j_local_start = 1; 
        j_local_end = Ny;  
    
-     if(npz0 == 1) then
-       k_local_start = 1
-       k_local_end = nz_local
-     else if(npz == 0) then
+     if(npz == 0) then
        global_Kend   = global_Kend + 1; 
        k_local_start = 1; 
        k_local_end = nz_local + 1;    
@@ -172,9 +175,7 @@ Module OutputParaView
             global_kend   = k_offset(kc) + k_nn(kc) - 1;
            
           if(if_parallel) then  
-           if(npx0 == 1) then
-             global_Iend = i_offset(ic) + i_nn(ic) - 1
-           else if(ic == 0 ) then
+           if(ic == 0 ) then
              global_Iend   = global_Iend + 1;  
            elseif(ic == npx0 - 1) then
              global_Istart = global_Istart - 1;  
@@ -194,9 +195,7 @@ Module OutputParaView
            global_jstart = 1;
            global_jend   = Ny;
 
-           if(npz0 == 1) then
-             global_Kend = k_offset(kc) + k_nn(kc) - 1
-           else if(kc == 0 ) then
+           if(kc == 0 ) then
              global_Kend   = global_Kend + 1; 
            elseif(kc == npz0 - 1) then
              global_Kstart = global_Kstart - 1;
@@ -292,7 +291,7 @@ Module OutputParaView
       write(1231) trim(adjustl(xml_part))
     !write(*,*)"write xx,yy,zz"
       write(1231) "_"
-      write(1231) 3*int(gridsize_64,int64_kind)
+      write(1231) 3*size_real*int(gridsize_64,int64_kind)
       icounts = 1
       do k = k_local_start,k_local_end
         do j = j_local_start,j_local_end
@@ -328,15 +327,16 @@ Module OutputParaView
       integer(kind = ik)::k_local_start,k_local_end
       integer(kind = ik)::cmd_status
   
+     if(checkpoint_only_output())return
       ! output the initial grid .pvts file
       if(myid == 0) then
-       inquire(file="RESU", exist=dir_exists)
+       inquire(file=trim(flow_results_directory()), exist=dir_exists)
        if (.not. dir_exists) then
-         call system("mkdir -p RESU")
+         call system('mkdir -p '//trim(flow_results_directory()))
        endif
 
        filename_pvts = "";
-       write(filename_pvts,'("RESU/Result_",I8.8,".pvts")')OutputFileNo
+       write(filename_pvts,'(a,"/Result_",I8.8,".pvts")')trim(flow_results_directory()),OutputFileNo
        call output_global_pvts_resu(filename_pvts)    
       endif
       
@@ -355,10 +355,7 @@ Module OutputParaView
     
     if( if_parallel) then  
      !Output the VTS files, we have 9 cases, we need to handle all the things
-     if(npx0 == 1) then
-       i_local_start = 1
-       i_local_end = nx_local
-     else if(npx == 0) then
+     if(npx == 0) then
        global_Iend   = global_Iend + 1;
        i_local_start = 1; 
        i_local_end = nx_local + 1;
@@ -376,10 +373,7 @@ Module OutputParaView
        j_local_start = 1; 
        j_local_end = Ny;  
    
-     if(npz0 == 1) then
-       k_local_start = 1
-       k_local_end = nz_local
-     else if(npz == 0) then
+     if(npz == 0) then
        global_Kend   = global_Kend + 1; 
        k_local_start = 1; 
        k_local_end = nz_local + 1;    
@@ -398,11 +392,11 @@ Module OutputParaView
       i_local_end = nx_local; 
       j_local_start = 1; 
       j_local_end = Ny; 
-      k_local_start = 1;
-      k_local_end = nz_local;
+      k_local_start = 1; 
+      k_local_end = nz_local+1;
     endif
    
-    write(filename_output_vts,'("RESU/RESU_Part_",I8.8,"_",I5.5,".vts")')OutputFileNo,myid
+    write(filename_output_vts,'(a,"/RESU_Part_",I8.8,"_",I5.5,".vts")')trim(flow_results_directory()),OutputFileNo,myid
 
     CALL output_vts_files_local_core(filename_output_vts,i_local_start,i_local_end,&
                                             j_local_start,j_local_end,k_local_start,k_local_end,&
@@ -424,13 +418,13 @@ Module OutputParaView
   
       ! output the initial grid .pvts file
       if(myid == 0) then
-       inquire(file="RESU", exist=dir_exists)
+       inquire(file=trim(flow_results_directory()), exist=dir_exists)
        if (.not. dir_exists) then
-         call system("mkdir -p RESU")
+         call system('mkdir -p '//trim(flow_results_directory()))
        endif
   
        filename_pvts = "";
-       write(filename_pvts,'("RESU/Result_",I8.8,".pvts")')OutputFileNo
+       write(filename_pvts,'(a,"/Result_",I8.8,".pvts")')trim(flow_results_directory()),OutputFileNo
        call output_global_pvts_resu_singularity(filename_pvts)    
       endif
       
@@ -500,7 +494,7 @@ Module OutputParaView
       k_local_end = nz_local+1;
     endif
    
-    write(filename_output_vts,'("RESU/RESU_Part_",I8.8,"_",I5.5,".vts")')OutputFileNo,myid
+    write(filename_output_vts,'(a,"/RESU_Part_",I8.8,"_",I5.5,".vts")')trim(flow_results_directory()),OutputFileNo,myid
     
     CALL output_vts_files_local_core_singularity(filename_output_vts,i_local_start,i_local_end,&
                                             j_local_start,j_local_end,k_local_start,k_local_end,&
@@ -523,13 +517,13 @@ Module OutputParaView
   
       ! output the initial grid .pvts file
       if(myid == 0) then
-      ! inquire(file="Pert", exist=dir_exists)
+      ! inquire(file="RESU", exist=dir_exists)
       ! if (.not. dir_exists) then
-      !   call system("mkdir -p Pert")
+      !   call system("mkdir -p RESU")
       ! endif
 
        filename_pvts = "";
-       write(filename_pvts,'("Pert/Pert_Result_",I8.8,".pvts")')OutputFileNo
+       write(filename_pvts,'("RESU/Pert_Result_",I8.8,".pvts")')OutputFileNo
        call output_global_pvts_Pert_resu(filename_pvts)    
       endif
       
@@ -548,10 +542,7 @@ Module OutputParaView
     
     if( if_parallel) then  
      !Output the VTS files, we have 9 cases, we need to handle all the things
-     if(npx0 == 1) then
-       i_local_start = 1
-       i_local_end = nx_local
-     else if(npx == 0) then
+     if(npx == 0) then
        global_Iend   = global_Iend + 1;   
        i_local_start = 1; 
        i_local_end = nx_local + 1;
@@ -569,10 +560,7 @@ Module OutputParaView
        j_local_start = 1; 
        j_local_end = 2*Ny-1;  
    
-     if(npz0 == 1) then
-       k_local_start = 1
-       k_local_end = nz_local
-     else if(npz == 0) then
+     if(npz == 0) then
        global_Kend   = global_Kend + 1; 
        k_local_start = 1; 
        k_local_end = nz_local + 1;    
@@ -595,7 +583,7 @@ Module OutputParaView
       k_local_end = nz_local;
     endif
    
-    write(filename_output_vts,'("Pert/Pert_Result_Part_",I8.8,"_",I5.5,".vts")')OutputFileNo,myid
+    write(filename_output_vts,'("RESU/Pert_Result_Part_",I8.8,"_",I5.5,".vts")')OutputFileNo,myid
 
     CALL output_vts_files_Pert_local_core(filename_output_vts,i_local_start,i_local_end,&
                                             j_local_start,j_local_end,k_local_start,k_local_end,&
@@ -640,10 +628,7 @@ Module OutputParaView
     
     if( if_parallel) then  
      !Output the VTS files, we have 9 cases, we need to handle all the things
-     if(npx0 == 1) then
-       i_local_start = 1
-       i_local_end = nx_local
-     else if(npx == 0) then
+     if(npx == 0) then
        global_Iend   = global_Iend + 1;   
        i_local_start = 1; 
        i_local_end = nx_local + 1;
@@ -661,10 +646,7 @@ Module OutputParaView
        j_local_start = 1; 
        j_local_end = 2*Ny-1;  
    
-     if(npz0 == 1) then
-       k_local_start = 1
-       k_local_end = nz_local
-     else if(npz == 0) then
+     if(npz == 0) then
        global_Kend   = global_Kend + 1; 
        k_local_start = 1; 
        k_local_end = nz_local + 1;    
@@ -697,6 +679,206 @@ Module OutputParaView
   end subroutine output_LNSResults
   
   ! output the global .pvts file
+  function phase_vtk_prefix() result(prefix)
+    character(12) :: prefix
+    prefix='Pert_Result'
+    if(flow_results_directory()=='LNSResults')prefix='LNSResults'
+  end function phase_vtk_prefix
+
+  function phase_vtk_index_path(step) result(path)
+    integer(ik), intent(in) :: step
+    character(96) :: path
+    character(10) :: step_text
+    write(step_text,'(i10.10)')step
+    path=trim(flow_results_directory())//'/'//trim(phase_vtk_prefix())//'_Step_'//step_text//'.pvts'
+  end function phase_vtk_index_path
+
+  ! LASTFit's parallel structured-grid format on the native shock-fitted sampling grid.
+  subroutine output_phase_vtk(step,time,fields,height,velocity,steady_height)
+    use iso_fortran_env, only: int64,real32
+    use SF_Constant, only: overlap
+    use SF_CFD_Global, only: WallSX,WallSY,WallSZ,WallNormalX,WallNormalY,WallNormalZ,Heta
+    use MPI_Global, only: MPI_Barrier,MPI_COMM_WORLD,ierr
+    integer(ik), intent(in) :: step
+    real(rk), intent(in) :: time,fields(6,nx_local,Ny,nz_local),height(nx_local,nz_local), &
+                           velocity(nx_local,nz_local),steady_height(nx_local,nz_local)
+    character(11), parameter :: names(8)=[character(11)::'Rho_pert','U_pert','V_pert','W_pert', &
+                                                       'P_pert','T_pert','ShockH_pert','ShockV_pert']
+    character, parameter :: nl=achar(10)
+    character(10) :: step_text
+    character(5) :: rank_text
+    character(22) :: offset_text
+    character(28) :: time_text
+    character(96) :: path,extent,whole_extent,piece_name,piece_prefix
+    integer :: ni,nk,i,j,k,c,ic,kc,unit,status
+    integer(int64) :: block_bytes,offset
+    real(rk) :: xyz(3,nx_local,Ny,nz_local),distance
+    real(rk), allocatable :: scratch(:,:,:)
+    real(real32), allocatable :: points(:,:,:,:),values(:,:,:)
+
+    ni=nx_local+merge(1,0,npx<npx0-1)
+    nk=nz_local+merge(1,0,npz<npz0-1)
+    allocate(points(3,ni,Ny,nk),values(ni,Ny,nk))
+    allocate(scratch(1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap))
+    do k=1,nz_local
+      do j=1,Ny
+        do i=1,nx_local
+          distance=steady_height(i,k)*Heta(i,j,k)
+          xyz(:,i,j,k)=[WallSX(i,k),WallSY(i,k),WallSZ(i,k)]+ &
+                       distance*[WallNormalX(i,k),WallNormalY(i,k),WallNormalZ(i,k)]
+        enddo
+      enddo
+    enddo
+    do c=1,3
+      call copy_lns_vtk_scalar(xyz(c,:,:,:),scratch,values)
+      points(c,:,:,:)=values
+    enddo
+
+    write(step_text,'(i10.10)')step
+    write(rank_text,'(i5.5)')MyId
+    write(time_text,'(es26.17e3)')time
+    extent=lns_phase_extent(npx,npz)
+    piece_prefix=trim(phase_vtk_prefix())//'_Part_Step_'//step_text//'_'
+    path=trim(flow_results_directory())//'/'//trim(piece_prefix)//rank_text//'.vts'
+    open(newunit=unit,file=path,access='stream',form='unformatted',status='replace',action='write',iostat=status)
+    call check_lns_vtk_io(status,path)
+    block_bytes=int(size(values,kind=int64),int64)*4_int64
+    offset=3_int64*block_bytes+8_int64
+    write(unit,iostat=status) '<?xml version="1.0"?>'//nl// &
+       '<VTKFile type="StructuredGrid" version="1.0" byte_order="LittleEndian" header_type="UInt64">'//nl// &
+       '<StructuredGrid WholeExtent="'//trim(extent)//'">'//nl// &
+       '<FieldData><DataArray type="Float64" Name="TimeValue" NumberOfTuples="1" format="ascii">'// &
+          trim(adjustl(time_text))//'</DataArray></FieldData>'//nl// &
+       '<Piece Extent="'//trim(extent)//'"><PointData>'//nl
+    call check_lns_vtk_io(status,path)
+    do c=1,size(names)
+      write(offset_text,'(i0)')offset
+      write(unit,iostat=status) '<DataArray type="Float32" Name="'//trim(names(c))// &
+             '" format="appended" offset="'//trim(offset_text)//'"/>'//nl
+      call check_lns_vtk_io(status,path)
+      offset=offset+block_bytes+8_int64
+    enddo
+    write(unit,iostat=status) '</PointData><Points>'// &
+         '<DataArray type="Float32" NumberOfComponents="3" format="appended" offset="0"/>'// &
+         '</Points></Piece></StructuredGrid>'//nl//'<AppendedData encoding="raw">_'
+    call check_lns_vtk_io(status,path)
+    write(unit,iostat=status) 3_int64*block_bytes,points
+    call check_lns_vtk_io(status,path)
+    do c=1,6
+      call copy_lns_vtk_scalar(fields(c,:,:,:),scratch,values)
+      write(unit,iostat=status) block_bytes,values
+      call check_lns_vtk_io(status,path)
+    enddo
+    ! The two shock variables belong to (xi,zeta). Repeat them along each wall-normal line.
+    call copy_lns_vtk_scalar(spread(height,dim=2,ncopies=Ny),scratch,values)
+    write(unit,iostat=status) block_bytes,values
+    call check_lns_vtk_io(status,path)
+    call copy_lns_vtk_scalar(spread(velocity,dim=2,ncopies=Ny),scratch,values)
+    write(unit,iostat=status) block_bytes,values
+    call check_lns_vtk_io(status,path)
+    write(unit,iostat=status) '</AppendedData></VTKFile>'//nl
+    call check_lns_vtk_io(status,path)
+    close(unit,iostat=status)
+    call check_lns_vtk_io(status,path)
+
+    ! Publish the global frame only once the pieces have all been closed.
+    call MPI_Barrier(MPI_COMM_WORLD,ierr)
+    if(MyId/=0)return
+    path=phase_vtk_index_path(step)
+    write(whole_extent,'(i0,5(1x,i0))')1,Nx,1,Ny,1,Nz
+    open(newunit=unit,file=path,status='replace',action='write',iostat=status)
+    call check_lns_vtk_io(status,path)
+    write(unit,'(a)',iostat=status) '<?xml version="1.0"?>', &
+       '<VTKFile type="PStructuredGrid" version="1.0" byte_order="LittleEndian" header_type="UInt64">', &
+       '<PStructuredGrid WholeExtent="'//trim(whole_extent)//'" GhostLevel="0">','<PPointData>'
+    call check_lns_vtk_io(status,path)
+    do c=1,size(names)
+      write(unit,'(a)',iostat=status) '<PDataArray type="Float32" Name="'//trim(names(c))//'"/>'
+      call check_lns_vtk_io(status,path)
+    enddo
+    write(unit,'(a)',iostat=status) '</PPointData><PPoints>', &
+        '<PDataArray type="Float32" NumberOfComponents="3"/></PPoints>'
+    call check_lns_vtk_io(status,path)
+    do kc=0,npz0-1
+      do ic=0,npx0-1
+        extent=lns_phase_extent(ic,kc)
+        write(rank_text,'(i5.5)')kc*npx0+ic
+        piece_name=trim(piece_prefix)//rank_text//'.vts'
+        write(unit,'(a)',iostat=status) '<Piece Extent="'//trim(extent)//'" Source="'//trim(piece_name)//'"/>'
+        call check_lns_vtk_io(status,path)
+      enddo
+    enddo
+    write(unit,'(a)',iostat=status) '</PStructuredGrid></VTKFile>'
+    call check_lns_vtk_io(status,path)
+    close(unit,iostat=status)
+    call check_lns_vtk_io(status,path)
+  end subroutine output_phase_vtk
+
+  subroutine output_unsf_phase_vtk(step,time,state,base_state,height,velocity,base_height,base_velocity)
+    use SF_Constant, only: overlap,NumVar
+    use SF_CFD_Global, only: Gamma,Mach_Ref
+    integer(ik), intent(in) :: step
+    real(rk), intent(in) :: time
+    real(rk), intent(in) :: state(NumVar,1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap)
+    real(rk), intent(in) :: base_state(NumVar,1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap)
+    real(rk), intent(in) :: height(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap), &
+                           velocity(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap), &
+                           base_height(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap), &
+                           base_velocity(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
+    real(rk) :: fields(6,nx_local,Ny,nz_local),current(6),base(6),temperature_factor
+    integer :: i,j,k
+
+    ! Subtract at equal fitted coordinates, as in the LNS linearization. The VTK mesh uses base geometry.
+    temperature_factor=Gamma*Mach_Ref**2
+    do k=1,nz_local
+      do j=1,Ny
+        do i=1,nx_local
+          call CVtoU_CPG(current(1),current(2),current(3),current(4),current(5),state(:,i,j,k))
+          call CVtoU_CPG(base(1),base(2),base(3),base(4),base(5),base_state(:,i,j,k))
+          current(6)=temperature_factor*current(5)/current(1)
+          base(6)=temperature_factor*base(5)/base(1)
+          fields(:,i,j,k)=current-base
+        enddo
+      enddo
+    enddo
+    call output_phase_vtk(step,time,fields, &
+        height(1:nx_local,1:nz_local)-base_height(1:nx_local,1:nz_local), &
+        velocity(1:nx_local,1:nz_local)-base_velocity(1:nx_local,1:nz_local), &
+        base_height(1:nx_local,1:nz_local))
+  end subroutine output_unsf_phase_vtk
+
+  function lns_phase_extent(ic,kc) result(extent)
+    integer, intent(in) :: ic,kc
+    character(96) :: extent
+    integer :: i_end,k_end
+    ! Internal neighbors share one point plane. Cells have no overlap.
+    i_end=I_offset(ic)+I_nn(ic)-1+merge(1,0,ic<npx0-1)
+    k_end=K_offset(kc)+K_nn(kc)-1+merge(1,0,kc<npz0-1)
+    write(extent,'(i0,5(1x,i0))')I_offset(ic),i_end,1,Ny,K_offset(kc),k_end
+  end function lns_phase_extent
+
+  subroutine copy_lns_vtk_scalar(physical,scratch,values)
+    use iso_fortran_env, only: real32
+    use SF_Constant, only: overlap
+    use MPI_Global, only: Parallel_Exchange
+    real(rk), intent(in) :: physical(nx_local,Ny,nz_local)
+    real(rk), intent(inout) :: scratch(1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap)
+    real(real32), intent(out) :: values(:,:,:)
+    scratch=0.0_rk
+    scratch(1:nx_local,:,1:nz_local)=physical
+    if(If_parallel)call Parallel_Exchange(scratch)
+    values=real(scratch(1:size(values,1),:,1:size(values,3)),real32)
+  end subroutine copy_lns_vtk_scalar
+
+  subroutine check_lns_vtk_io(status,path)
+    use MPI_Global, only: MPI_Abort,MPI_COMM_WORLD,ierr
+    integer, intent(in) :: status
+    character(*), intent(in) :: path
+    if(status==0)return
+    write(*,'(a,i0,2a)')'Could not write LNS phase VTK on MPI rank ',MyId,': ',trim(path)
+    call MPI_Abort(MPI_COMM_WORLD,99,ierr)
+  end subroutine check_lns_vtk_io
+
   subroutine output_global_pvts_resu(filename_pvts)
      implicit none
      integer::ic,global_istart,global_iend
@@ -758,9 +940,7 @@ Module OutputParaView
             global_kend   = k_offset(kc) + k_nn(kc) - 1;
 
           if(If_parallel) then 
-           if(npx0 == 1) then
-             global_Iend = i_offset(ic) + i_nn(ic) - 1
-           else if(ic == 0 ) then
+           if(ic == 0 ) then
              global_Iend   = global_Iend + 1;
            elseif(ic == npx0 - 1) then
              global_Istart = global_Istart - 1;  
@@ -769,9 +949,7 @@ Module OutputParaView
              global_Iend   = global_Iend + 1;  
            endif
 
-           if(npz0 == 1) then
-             global_Kend = k_offset(kc) + k_nn(kc) - 1
-           else if(kc == 0 ) then
+           if(kc == 0 ) then
              global_Kend   = global_Kend + 1; 
            elseif(kc == npz0 - 1) then
              global_Kstart = global_Kstart - 1;
@@ -867,7 +1045,7 @@ Module OutputParaView
           if(If_parallel) then 
            if(ic == 0 ) then
              global_Istart = global_Istart - 1;
-             global_Iend   = global_Iend  ;
+             global_Iend   = global_Iend  ;  
            elseif(ic == npx0 - 1) then
              global_Istart = global_Istart - 1;  
              global_Iend   = global_Iend;
@@ -877,10 +1055,10 @@ Module OutputParaView
            endif
   
            if(kc == 0 ) then
-             global_Kend   = global_Kend   + 1;
+             global_Kend   = global_Kend   + 1; 
            elseif(kc == npz0 - 1) then
              global_Kstart = global_Kstart - 1;
-             global_Kend   = global_Kend   + 1;
+             global_Kend   = global_Kend   + 1; 
            else
              global_Kstart = global_Kstart - 1;
              global_Kend   = global_Kend   + 1; 
@@ -967,9 +1145,7 @@ Module OutputParaView
             global_kend   = k_offset(kc) + k_nn(kc) - 1;
 
           if(If_parallel) then 
-           if(npx0 == 1) then
-             global_Iend = i_offset(ic) + i_nn(ic) - 1
-           else if(ic == 0 ) then
+           if(ic == 0 ) then
              global_Iend   = global_Iend + 1;  
            elseif(ic == npx0 - 1) then
              global_Istart = global_Istart - 1;  
@@ -978,9 +1154,7 @@ Module OutputParaView
              global_Iend   = global_Iend + 1;  
            endif
 
-           if(npz0 == 1) then
-             global_Kend = k_offset(kc) + k_nn(kc) - 1
-           else if(kc == 0 ) then
+           if(kc == 0 ) then
              global_Kend   = global_Kend + 1; 
            elseif(kc == npz0 - 1) then
              global_Kstart = global_Kstart - 1;
@@ -1072,9 +1246,7 @@ Module OutputParaView
             global_kend   = k_offset(kc) + k_nn(kc) - 1;
 
           if(If_parallel) then 
-           if(npx0 == 1) then
-             global_Iend = i_offset(ic) + i_nn(ic) - 1
-           else if(ic == 0 ) then
+           if(ic == 0 ) then
              global_Iend   = global_Iend + 1;  
            elseif(ic == npx0 - 1) then
              global_Istart = global_Istart - 1;  
@@ -1092,9 +1264,7 @@ Module OutputParaView
            !  global_Jend   = global_Jend + 1; 
            !endif
 
-           if(npz0 == 1) then
-             global_Kend = k_offset(kc) + k_nn(kc) - 1
-           else if(kc == 0 ) then
+           if(kc == 0 ) then
              global_Kend   = global_Kend + 1; 
            elseif(kc == npz0 - 1) then
              global_Kstart = global_Kstart - 1;
@@ -1260,7 +1430,7 @@ Module OutputParaView
        write(1231) trim(adjustl(xml_part))
      !write(*,*)"write xx,yy,zz"
        write(1231) "_"
-      write(1231) 3*int(gridsize_64,int64_kind)
+       write(1231) 3*size_real*int(gridsize_64,int64_kind)
        icounts = 1
        do k = k_local_start,k_local_end
          do j = j_local_start,j_local_end
@@ -1477,7 +1647,7 @@ Module OutputParaView
        write(1231) trim(adjustl(xml_part))
      !write(*,*)"write xx,yy,zz"
        write(1231) "_"
-      write(1231) 3*int(gridsize_64,int64_kind)
+       write(1231) 3*size_real*int(gridsize_64,int64_kind)
        icounts = 1
        do k = k_local_start,k_local_end
          do j = j_local_start,j_local_end
@@ -1669,7 +1839,7 @@ Module OutputParaView
        write(1231) trim(adjustl(xml_part))
      !write(*,*)"write xx,yy,zz"
        write(1231) "_"
-      write(1231) 3*int(gridsize_64,int64_kind)
+       write(1231) 3*size_real*int(gridsize_64,int64_kind)
        icounts = 1
        do k = k_local_start,k_local_end
          do j = j_local_start,j_local_end
@@ -1836,7 +2006,7 @@ Module OutputParaView
        write(1231) trim(adjustl(xml_part))
      !write(*,*)"write xx,yy,zz"
        write(1231) "_"
-      write(1231) 3*int(gridsize_64,int64_kind)
+       write(1231) 3*size_real*int(gridsize_64,int64_kind)
        icounts = 1
        do k = k_local_start,k_local_end
          do j = j_local_start,j_local_end
@@ -2279,7 +2449,7 @@ Module OutputParaView
        write(1231) trim(adjustl(xml_part))
      !write(*,*)"write xx,yy,zz"
        write(1231) "_"
-      write(1231) 3*int(gridsize_64,int64_kind)
+       write(1231) 3*size_real*int(gridsize_64,int64_kind)
        icounts = 1
        do k = k_local_start,k_local_end
          do j = j_local_start,j_local_end

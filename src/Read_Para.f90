@@ -1,22 +1,28 @@
-subroutine Read_Para
+subroutine Read_Para(Phase_Locked,Phase_Reference_Length)
   use SF_Constant,  only: ik,rk,NumVar,Csutherland, pi
   use SF_CFD_Global,only: ModelType,Nx,Ny,Nz,AoA_Deg,AoS_Deg,Re_Ref,Te_Ref,Pr_Ref,TWall,Gamma,Mach_Ref,&
                           xim,sigma_y,yim,Lz_start,Lz_end,R_head,LModel,Nx_head,theta_p_deg,theta_p_rad,&
                           Mach_Normal,Nx_head_hf,Nx_flate,T0_INF,StepChangeCFL,&
                           TotalTimeSteps,StepsOutputScreen,StepsWriteData,StepChangeCFLStart,&
                           CFL_Start, CFL_End,Output_Residual_Mode,Select_Scheme,AnalysisType,&
-                          IF_FixedDeltaTime,FixedDeltaTime
+                          IF_FixedDeltaTime,FixedDeltaTime,Phase_Sample_Periods,Phase_Stable_Matches
 
   use SF_CFD_Global,only: IF_Continue_Calculate,Select_Kind_Solver,Select_Kind_Precon_Solver,OutputFileNo
-  use MPI_Global,   only: MyId,npx0,npz0,MPI_INTEGER,MPI_COMM_WORLD,IERR,MPI_DOUBLE_PRECISION
+  use MPI_Global,   only: MyId,npx0,npz0,IERR
   ! Arrays and matrix
   use SF_CFD_Global,only: Csthlnd_Ref,U_inf,V_inf,W_inf,P_inf,Rho_inf,T_inf,&
                           AoA,AoS,CV_INF,FINV_INF,GINV_INF,HINV_INF,C_inf
   use SF_CFD_Global,only: k_infty,epsilon,LNS_dt,LNS_STEPS_MAX,IF_Continue_LNS,Pert_Type,Geometry_Type
   ! funs and subs
+  use mpi
+  use Krylov_SubSpace,only:GMRES_Dimension,GMRES_Restarts
   implicit none
+  logical, intent(out) :: Phase_Locked
+  real(rk), intent(out) :: Phase_Reference_Length
   integer( kind = ik )::  Int_parameters(1:50)                             
   real(    kind = rk ):: Real_parameters(1:50)
+  integer :: config_unit,io_status
+  character(256) :: io_message
 
   namelist /InitialSettings/ ModelType,Nx,Ny,Nz,npx0,npz0,AoA_Deg,AoS_Deg,Re_Ref,Te_Ref,Pr_Ref,TWall,Gamma,Mach_Ref,&
                              IF_Continue_Calculate,Select_Kind_Solver,Select_Kind_Precon_Solver,&
@@ -24,17 +30,43 @@ subroutine Read_Para
                              TotalTimeSteps,StepsOutputScreen,StepsWriteData,StepChangeCFLStart,&
                              StepChangeCFL,Output_Residual_Mode,Select_Scheme,AnalysisType,&
                              k_infty,epsilon,LNS_dt,LNS_STEPS_MAX,IF_Continue_LNS,Pert_Type,Geometry_Type,&
-                             IF_FixedDeltaTime,FixedDeltaTime
+                             IF_FixedDeltaTime,FixedDeltaTime,GMRES_Dimension,GMRES_Restarts,Phase_Locked, &
+                             Phase_Reference_Length,Phase_Sample_Periods,Phase_Stable_Matches
   
 
   ! Read Parameters Using Namelist, only the main process MyId = 0 read the information
   ! and then transfer it to all processes
 
+  Phase_Locked=.false.
+  Phase_Reference_Length=1.0_rk
+  Phase_Sample_Periods=3_ik
+  Phase_Stable_Matches=1_ik
+  Int_parameters=0_ik
+  Real_parameters=0.0_rk
+
   if( MyId == 0 ) then
     write(*,*)" Reading the input parameters "
-     open(unit = 23,file="Config.cfg")
-     read(unit = 23,NML=InitialSettings)
-     close(unit = 23)
+    open(newunit=config_unit,file='Config.cfg',status='old',action='read',iostat=io_status,iomsg=io_message)
+    if(io_status==0)then
+      read(config_unit,nml=InitialSettings,iostat=io_status,iomsg=io_message)
+      close(config_unit)
+    endif
+    if(io_status/=0)then
+      write(*,*)'Cannot read Config.cfg: ',trim(io_message)
+      call MPI_Abort(MPI_COMM_WORLD,10,IERR)
+    endif
+    if(StepsWriteData<1 .or. StepsOutputScreen<1)then
+      write(*,*)'StepsWriteData and StepsOutputScreen must both be positive.'
+      call MPI_Abort(MPI_COMM_WORLD,10,IERR)
+    endif
+    if(Phase_Sample_Periods<1 .or. Phase_Sample_Periods>huge(Phase_Sample_Periods)/32)then
+      write(*,*)'Phase_Sample_Periods must be positive and fit the phase counter.'
+      call MPI_Abort(MPI_COMM_WORLD,10,IERR)
+    endif
+    if(Phase_Stable_Matches<1)then
+      write(*,*)'Phase_Stable_Matches must be positive.'
+      call MPI_Abort(MPI_COMM_WORLD,10,IERR)
+    endif
     write(*,*)" Reading finished "
   endif
   
@@ -61,6 +93,11 @@ subroutine Read_Para
     Int_parameters(21)          = LNS_STEPS_MAX
     Int_parameters(22)          = IF_Continue_LNS
     Int_parameters(23)          = Geometry_Type
+    Int_parameters(24)          = GMRES_Dimension
+    Int_parameters(25)          = GMRES_Restarts
+    Int_parameters(26)          = merge(1_ik,0_ik,Phase_Locked)
+    Int_parameters(27)          = Phase_Sample_Periods
+    Int_parameters(28)          = Phase_Stable_Matches
     
   CALL MPI_Bcast( Int_parameters,50_ik,MPI_INTEGER,0,MPI_COMM_WORLD,IERR)
     
@@ -87,6 +124,11 @@ subroutine Read_Para
     LNS_STEPS_MAX               = Int_parameters(21)
     IF_Continue_LNS             = Int_parameters(22)
     Geometry_Type               = Int_parameters(23)
+    GMRES_Dimension             = Int_parameters(24)
+    GMRES_Restarts              = Int_parameters(25)
+    Phase_Locked            = Int_parameters(26)/=0_ik
+    Phase_Sample_Periods    = Int_parameters(27)
+    Phase_Stable_Matches    = Int_parameters(28)
  
   Real_parameters(1) =AoA_Deg                      
   Real_parameters(2) =AoS_Deg                      
@@ -110,6 +152,7 @@ subroutine Read_Para
   Real_parameters(20)=k_infty
   Real_parameters(21)=epsilon
   Real_parameters(22)=LNS_dt
+  Real_parameters(23)=Phase_Reference_Length
   
 
   CALL MPI_Bcast( Real_parameters,50_ik,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,IERR)
@@ -136,6 +179,7 @@ subroutine Read_Para
   k_infty       = Real_parameters(20)
   epsilon       = Real_parameters(21)
   LNS_dt        = Real_parameters(22)
+  Phase_Reference_Length=Real_parameters(23)
                       
   ! Define the Geometrical Information
 
