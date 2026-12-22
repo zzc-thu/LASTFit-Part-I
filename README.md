@@ -67,4 +67,4 @@ LASTFit is distributed under the
 Part I covers a calorically perfect gas. Five-species and eleven-species models
 and multigrid extensions are planned for Part II, not included here.
 
-Report reproducible problems through [GitHub Issues](https://github.com/zzc-thu/LASTFit/issues).
+Report reproducible problems through [GitHub Issues](https://github.com/zzc-thu/LASTFit-Part-I/issues).

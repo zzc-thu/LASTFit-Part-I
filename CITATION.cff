@@ -3,7 +3,7 @@ message: "If you use LASTFit Part I, cite this software and record the exact rep
 type: software
 title: "LASTFit Part I: A Three-Dimensional Shock-Fitting Solver for Perfect-Gas Hypersonic Base Flows and Receptivity"
 version: 0.1.0
-repository-code: "https://github.com/zzc-thu/LASTFit"
+repository-code: "https://github.com/zzc-thu/LASTFit-Part-I"
 license: BSD-3-Clause
 authors:
   - family-names: Zhu
