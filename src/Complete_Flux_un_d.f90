@@ -28,6 +28,7 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
 & twall, r, rd, shockac, shockacd, shocknormalx, shocknormalxd, &
 & shocknormaly, shocknormalyd, shocknormalz, shocknormalzd, shockxtau, &
 & shockxtaud, ucons0, ucons0d)
+  use sf_chain_metrics,only:use_gcl,sf_chain_geometry
   use MPI_Global,only:exchange_boundary_z_numvar
   IMPLICIT NONE
   INTEGER, INTENT(IN) :: nx_local, ny_local, nz_local, overlap, model, &
@@ -469,51 +470,59 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
   REAL*8 :: gcl_vold(1-overlap:nx_local+overlap, ny_local, 1-overlap:nz_local+overlap), &
       & gcl_vtd(1-overlap:nx_local+overlap, ny_local, 1-overlap:nz_local+overlap), gcl_wd(1-overlap:nx_local+overlap, &
       & ny_local,1-overlap:nz_local+overlap,3)
-  ALLOCATE(x_gridd(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-& nz_local+overlap))
-  ALLOCATE(x_grid(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-& nz_local+overlap))
-  x_gridd = 0.0_8
-  x_grid = 0.d0
-  ALLOCATE(y_gridd(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-& nz_local+overlap))
-  ALLOCATE(y_grid(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-& nz_local+overlap))
-  y_gridd = 0.0_8
-  y_grid = 0.d0
-  ALLOCATE(z_gridd(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-& nz_local+overlap))
-  ALLOCATE(z_grid(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-& nz_local+overlap))
-  z_gridd = 0.0_8
-  z_grid = 0.d0
-  gcl_wd = 0.0_8
-  DO k=1-overlap,nz_local+overlap
-    DO j=1,ny_local
-      DO i=1-overlap,nx_local+overlap
-        x_gridd(i, j, k) = heta(i, j, k)*wallnormalx(i, k)*shockhd(i, k)
-        x_grid(i, j, k) = wallsx(i, k) + wallnormalx(i, k)*shockh(i, k)*&
-&         heta(i, j, k)
-        y_gridd(i, j, k) = heta(i, j, k)*wallnormaly(i, k)*shockhd(i, k)
-        y_grid(i, j, k) = wallsy(i, k) + wallnormaly(i, k)*shockh(i, k)*&
-&         heta(i, j, k)
-        z_gridd(i, j, k) = heta(i, j, k)*wallnormalz(i, k)*shockhd(i, k)
-        z_grid(i, j, k) = wallsz(i, k) + wallnormalz(i, k)*shockh(i, k)*&
-&         heta(i, j, k)
-        gcl_wd(i,j,k,1) = heta(i, j, k)*wallnormalx(i, k)*shockvd(i, k)
-        gcl_w(i,j,k,1) = wallnormalx(i, k)*shockv(i, k)*heta(i, j, k)
-        gcl_wd(i,j,k,2) = heta(i, j, k)*wallnormaly(i, k)*shockvd(i, k)
-        gcl_w(i,j,k,2) = wallnormaly(i, k)*shockv(i, k)*heta(i, j, k)
-        gcl_wd(i,j,k,3) = heta(i, j, k)*wallnormalz(i, k)*shockvd(i, k)
-        gcl_w(i,j,k,3) = wallnormalz(i, k)*shockv(i, k)*heta(i, j, k)
+  if(use_gcl)then
+    ALLOCATE(x_gridd(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
+  & nz_local+overlap))
+    ALLOCATE(x_grid(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
+  & nz_local+overlap))
+    x_gridd = 0.0_8
+    x_grid = 0.d0
+    ALLOCATE(y_gridd(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
+  & nz_local+overlap))
+    ALLOCATE(y_grid(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
+  & nz_local+overlap))
+    y_gridd = 0.0_8
+    y_grid = 0.d0
+    ALLOCATE(z_gridd(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
+  & nz_local+overlap))
+    ALLOCATE(z_grid(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
+  & nz_local+overlap))
+    z_gridd = 0.0_8
+    z_grid = 0.d0
+    gcl_wd = 0.0_8
+    DO k=1-overlap,nz_local+overlap
+      DO j=1,ny_local
+        DO i=1-overlap,nx_local+overlap
+          x_gridd(i, j, k) = heta(i, j, k)*wallnormalx(i, k)*shockhd(i, k)
+          x_grid(i, j, k) = wallsx(i, k) + wallnormalx(i, k)*shockh(i, k)*&
+  &         heta(i, j, k)
+          y_gridd(i, j, k) = heta(i, j, k)*wallnormaly(i, k)*shockhd(i, k)
+          y_grid(i, j, k) = wallsy(i, k) + wallnormaly(i, k)*shockh(i, k)*&
+  &         heta(i, j, k)
+          z_gridd(i, j, k) = heta(i, j, k)*wallnormalz(i, k)*shockhd(i, k)
+          z_grid(i, j, k) = wallsz(i, k) + wallnormalz(i, k)*shockh(i, k)*&
+  &         heta(i, j, k)
+          gcl_wd(i,j,k,1) = heta(i, j, k)*wallnormalx(i, k)*shockvd(i, k)
+          gcl_w(i,j,k,1) = wallnormalx(i, k)*shockv(i, k)*heta(i, j, k)
+          gcl_wd(i,j,k,2) = heta(i, j, k)*wallnormaly(i, k)*shockvd(i, k)
+          gcl_w(i,j,k,2) = wallnormaly(i, k)*shockv(i, k)*heta(i, j, k)
+          gcl_wd(i,j,k,3) = heta(i, j, k)*wallnormalz(i, k)*shockvd(i, k)
+          gcl_w(i,j,k,3) = wallnormalz(i, k)*shockv(i, k)*heta(i, j, k)
+        END DO
       END DO
     END DO
-  END DO
-  CALL SF_GCL_GEOMETRY_D(x_grid, x_gridd, y_grid, y_gridd, z_grid, z_gridd, gcl_w(:,:,:,1), gcl_wd(:,:,:,1), gcl_w(:, &
-      & :,:,2), gcl_wd(:,:,:,2), gcl_w(:,:,:,3), gcl_wd(:,:,:,3), nx_local, ny_local, nz_local, overlap, gcl_a, &
-      & gcl_ad, gcl_at, gcl_atd, gcl_vol, gcl_vold, gcl_vt, gcl_vtd, gcl_b, gcl_bd)
-  deallocate(x_grid, y_grid, z_grid)
-  deallocate(x_gridd, y_gridd, z_gridd)
+    CALL SF_GCL_GEOMETRY_D(x_grid, x_gridd, y_grid, y_gridd, z_grid, z_gridd, gcl_w(:,:,:,1), gcl_wd(:,:,:,1), gcl_w(:, &
+        & :,:,2), gcl_wd(:,:,:,2), gcl_w(:,:,:,3), gcl_wd(:,:,:,3), nx_local, ny_local, nz_local, overlap, gcl_a, &
+        & gcl_ad, gcl_at, gcl_atd, gcl_vol, gcl_vold, gcl_vt, gcl_vtd, gcl_b, gcl_bd, model==1)
+    deallocate(x_grid, y_grid, z_grid)
+    deallocate(x_gridd, y_gridd, z_gridd)
+  else
+    call sf_chain_geometry(shockh,shockv,wallsxdxi,wallsydxi,wallszdxi,wallsxdzeta,wallsydzeta,wallszdzeta, &
+      wallnormalx,wallnormaly,wallnormalz,wallnormalxdxi,wallnormalydxi,wallnormalzdxi, &
+      wallnormalxdzeta,wallnormalydzeta,wallnormalzdzeta,heta,hetadxi,hetadeta,hetadzeta, &
+      model,gcl_a,gcl_at,gcl_vol,gcl_vt,gcl_b, &
+      hd=shockhd,vd=shockvd,ad=gcl_ad,atd=gcl_atd,vold=gcl_vold,vtd=gcl_vtd,bd=gcl_bd)
+  endif
   IF (ALLOCATED(jacod)) jacod = 0.0_8
   jacod = -(gcl_vold/gcl_vol**2)
   jaco = 1.d0/gcl_vol
@@ -4572,9 +4581,12 @@ END SUBROUTINE SF_PROJECT_GIVEN_NORMAL_D
 ! All discrete curls use the SAME tensor-product derivative as the flux centre.
 SUBROUTINE SF_GCL_GEOMETRY_D(x, xd, y, yd, z, zd, wx, wxd, wy, wyd, wz, &
 & wzd, nx, ny, nz, overlap, a, ad, at, atd, volume, volumed, volumet, &
-& volumetd, b, bd)
+& volumetd, b, bd, fixed_z)
   use SF_CFD_Global, only: modeltype
+  use MPI_Global,only:exchange_metric_inputs
   IMPLICIT NONE
+  ! Fixed extrusion implies zd=wz=wzd=0 for all shock perturbations.
+  logical,intent(in)::fixed_z
   INTEGER, INTENT(IN) :: nx, ny, nz, overlap
   REAL*8, INTENT(IN) :: x(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap&
 & ), y(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), z(1-overlap:nx+&
@@ -4593,17 +4605,16 @@ SUBROUTINE SF_GCL_GEOMETRY_D(x, xd, y, yd, z, zd, wx, wxd, wy, wyd, wz, &
   REAL*8, INTENT(OUT) :: ad(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3,3), atd(1-overlap:nx+overlap,ny, &
       & 1-overlap:nz+overlap,5), volumed(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), &
       & volumetd(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), bd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
-  REAL*8 :: dy(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), dz(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), &
-      & dwy(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), dwz(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
-  REAL*8 :: dyd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), dzd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), &
-      & dwyd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), dwzd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+  REAL*8 :: dy(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), dz(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+  REAL*8 :: dyd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+  REAL*8,allocatable :: dzd(:,:,:,:),dwz(:,:,:,:),dwzd(:,:,:,:)
   REAL*8 :: pot(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), tpot(1-overlap:nx+overlap,ny,1-overlap:nz+overlap, &
-      & 3), ct(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), da(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), &
+      & 3), da(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), &
       & dt(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), s(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap)
   REAL*8 :: potd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), tpotd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap, &
-      & 3), ctd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), dad(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), &
+      & 3), dad(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), &
       & dtd(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), sd(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap)
-  INTEGER :: d, p0, pad_mode
+  INTEGER :: d, p0, pad_mode, j0
   EXTERNAL SF_METRIC_GRAD
   EXTERNAL SF_METRIC_GRAD_D
 ! For regular extrusion the synchronized shock and wall data supply
@@ -4611,55 +4622,91 @@ SUBROUTINE SF_GCL_GEOMETRY_D(x, xd, y, yd, z, zd, wx, wxd, wy, wyd, wz, &
   ! derivative, so the pointwise products below also have valid faces.
   ! Keep the original exchange and pole parity for singular grids.
   pad_mode=merge(3,2,modeltype==1)
+  ! As in the primal, at(4:5) and atd(4:5) are read only on j=ny.
+  j0=merge(ny,1,modeltype==1)
+  if(.not.fixed_z)allocate(dzd,dwz,dwzd,mold=dy)
   ! Raw coordinates include a possible affine-periodic z component (regular model).
   DO d=1,3
     CALL SF_METRIC_GRAD_D(dy(:,:,:,d), dyd(:,:,:,d), y, yd, d, 1, 3, nx, ny, nz, overlap)
-    CALL SF_METRIC_GRAD_D(dz(:,:,:,d), dzd(:,:,:,d), z, zd, d, 1, 3, nx, ny, nz, overlap)
-    IF (d /= 2) CALL SF_METRIC_GRAD_D(dwy(:,:,:,d), dwyd(:,:,:,d), wy, wyd, d, 1, pad_mode, nx, ny, nz, overlap)
-    CALL SF_METRIC_GRAD_D(dwz(:,:,:,d), dwzd(:,:,:,d), wz, wzd, d, 1, pad_mode, nx, ny, nz, overlap)
+    if(fixed_z)then
+      call sf_metric_grad(dz(:,:,:,d),z,d,1,3,nx,ny,nz,overlap)
+    else
+      CALL SF_METRIC_GRAD_D(dz(:,:,:,d), dzd(:,:,:,d), z, zd, d, 1, 3, nx, ny, nz, overlap)
+      CALL SF_METRIC_GRAD_D(dwz(:,:,:,d), dwzd(:,:,:,d), wz, wzd, d, 1, pad_mode, nx, ny, nz, overlap)
+    endif
   END DO
+  if(modeltype==1)then
+    call exchange_metric_inputs(dy)
+    call exchange_metric_inputs(dyd)
+    call exchange_metric_inputs(dz)
+    if(.not.fixed_z)call exchange_metric_inputs(dzd)
+  endif
 ! A_x=curl(y grad z), A_y=-curl(x grad z), A_z=curl(x grad y).
 ! Avoid multiplying by unwrapped z itself, so regular periodic extrusion is valid.
   DO d=1,3
-    potd(:,:,:,d) = dz(:,:,:,d)*yd + y*dzd(:,:,:,d)
     pot(:,:,:,d) = y*dz(:,:,:,d)
-    tpotd(:,:,:,d) = dz(:,:,:,d)*wyd + wy*dzd(:,:,:,d) + dwz(:,:,:,d)*yd + y*dwzd(:,:,:,d)
-    tpot(:,:,:,d) = wy*dz(:,:,:,d) + y*dwz(:,:,:,d)
+    if(fixed_z)then
+      potd(:,:,:,d) = dz(:,:,:,d)*yd
+      tpotd(:,:,:,d) = dz(:,:,:,d)*wyd
+      tpot(:,:,:,d) = wy*dz(:,:,:,d)
+    else
+      potd(:,:,:,d) = dz(:,:,:,d)*yd + y*dzd(:,:,:,d)
+      tpotd(:,:,:,d) = dz(:,:,:,d)*wyd + wy*dzd(:,:,:,d) + dwz(:,:,:,d)*yd + y*dwzd(:,:,:,d)
+      tpot(:,:,:,d) = wy*dz(:,:,:,d) + y*dwz(:,:,:,d)
+    endif
   END DO
-  CALL SF_METRIC_CURL_D(pot, potd, nx, ny, nz, overlap, a(:,:,:,:,1), ad(:,:,:,:,1))
-  CALL SF_METRIC_CURL_D(tpot, tpotd, nx, ny, nz, overlap, at(:,:,:,1:3), atd(:,:,:,1:3))
+  CALL SF_METRIC_CURL_D(pot, potd, nx, ny, nz, overlap, a(:,:,:,:,1), ad(:,:,:,:,1),.true.)
+  CALL SF_METRIC_CURL_D(tpot, tpotd, nx, ny, nz, overlap, at(:,:,:,1:3), atd(:,:,:,1:3),fixed_z)
 ! T_t=wy grad z+y grad wz-grad(y wz); curl(T_t)=d A_x/dt exactly.
-! The subtracted discrete gradient restores the correct continuum grid flux.
-  sd = wz*yd + y*wzd
-  s = y*wz
+  if(.not.fixed_z)then
+    sd = wz*yd + y*wzd
+    s = y*wz
+  endif
   DO d=1,3
-    CALL SF_METRIC_GRAD_D(da, dad, s, sd, d, 1, pad_mode, nx, ny, nz, overlap)
-    potd(:,:,:,d) = (tpot(:,:,:,d)-da)*xd + x*(tpotd(:,:,:,d)-dad)
-    pot(:,:,:,d) = x*(tpot(:,:,:,d)-da)
+    if(fixed_z)then
+      potd(:,:,:,d) = tpot(:,:,:,d)*xd + x*tpotd(:,:,:,d)
+      pot(:,:,:,d) = x*tpot(:,:,:,d)
+    else
+      CALL SF_METRIC_GRAD_D(da, dad, s, sd, d, 1, pad_mode, nx, ny, nz, overlap)
+      potd(:,:,:,d) = (tpot(:,:,:,d)-da)*xd + x*(tpotd(:,:,:,d)-dad)
+      pot(:,:,:,d) = x*(tpot(:,:,:,d)-da)
+    endif
   END DO
-  CALL SF_METRIC_CURL_D(pot, potd, nx, ny, nz, overlap, ct, ctd)
+  CALL SF_METRIC_CURL_D(pot, potd, nx, ny, nz, overlap, b, bd,fixed_z)
   DO d=1,3
-    potd(:,:,:,d) = -(dz(:,:,:,d)*xd+x*dzd(:,:,:,d))
     pot(:,:,:,d) = -(x*dz(:,:,:,d))
-    IF (d /= 2) THEN
-      tpotd(:,:,:,d) = -(dz(:,:,:,d)*wxd) - wx*dzd(:,:,:,d) - dwz(:,:,:,d)*xd - x*dwzd(:,:,:,d)
-      tpot(:,:,:,d) = -(wx*dz(:,:,:,d)) - x*dwz(:,:,:,d)
-    END IF
+    if(fixed_z)then
+      potd(:,:,:,d) = -(dz(:,:,:,d)*xd)
+      if(d/=2)then
+        tpotd(:,ny,:,d) = -(dz(:,ny,:,d)*wxd(:,ny,:))
+        tpot(:,ny,:,d) = -(wx(:,ny,:)*dz(:,ny,:,d))
+      endif
+    else
+      potd(:,:,:,d) = -(dz(:,:,:,d)*xd+x*dzd(:,:,:,d))
+      IF (d /= 2) THEN
+        tpotd(:,j0:ny,:,d) = -(dz(:,j0:ny,:,d)*wxd(:,j0:ny,:)) - wx(:,j0:ny,:)*dzd(:,j0:ny,:,d) &
+                            - dwz(:,j0:ny,:,d)*xd(:,j0:ny,:) - x(:,j0:ny,:)*dwzd(:,j0:ny,:,d)
+        tpot(:,j0:ny,:,d) = -(wx(:,j0:ny,:)*dz(:,j0:ny,:,d)) - x(:,j0:ny,:)*dwz(:,j0:ny,:,d)
+      END IF
+    endif
   END DO
-  CALL SF_METRIC_CURL_D(pot, potd, nx, ny, nz, overlap, a(:,:,:,:,2), ad(:,:,:,:,2))
-  CALL SF_METRIC_CURL_ETA(tpot,nx,ny,nz,overlap,at(:,:,:,4))
-  CALL SF_METRIC_CURL_ETA(tpotd,nx,ny,nz,overlap,atd(:,:,:,4))
+  CALL SF_METRIC_CURL_D(pot, potd, nx, ny, nz, overlap, a(:,:,:,:,2), ad(:,:,:,:,2),.true.)
+  CALL SF_METRIC_SHOCK_ETA(tpot,nx,ny,nz,overlap,at(:,:,:,4),fixed_z)
+  CALL SF_METRIC_SHOCK_ETA(tpotd,nx,ny,nz,overlap,atd(:,:,:,4),fixed_z)
   DO d=1,3
     potd(:,:,:,d) = dy(:,:,:,d)*xd + x*dyd(:,:,:,d)
     pot(:,:,:,d) = x*dy(:,:,:,d)
     IF (d /= 2) THEN
-      tpotd(:,:,:,d) = dy(:,:,:,d)*wxd + wx*dyd(:,:,:,d) + dwy(:,:,:,d)*xd + x*dwyd(:,:,:,d)
-      tpot(:,:,:,d) = wx*dy(:,:,:,d) + x*dwy(:,:,:,d)
+      call sf_metric_shock_grad(da,wy,d,nx,ny,nz,overlap)
+      call sf_metric_shock_grad(dad,wyd,d,nx,ny,nz,overlap)
+      tpotd(:,j0:ny,:,d) = dy(:,j0:ny,:,d)*wxd(:,j0:ny,:) + wx(:,j0:ny,:)*dyd(:,j0:ny,:,d) &
+                          + da(:,j0:ny,:)*xd(:,j0:ny,:) + x(:,j0:ny,:)*dad(:,j0:ny,:)
+      tpot(:,j0:ny,:,d) = wx(:,j0:ny,:)*dy(:,j0:ny,:,d) + x(:,j0:ny,:)*da(:,j0:ny,:)
     END IF
   END DO
-  CALL SF_METRIC_CURL_D(pot, potd, nx, ny, nz, overlap, a(:,:,:,:,3), ad(:,:,:,:,3))
-  CALL SF_METRIC_CURL_ETA(tpot,nx,ny,nz,overlap,at(:,:,:,5))
-  CALL SF_METRIC_CURL_ETA(tpotd,nx,ny,nz,overlap,atd(:,:,:,5))
+  CALL SF_METRIC_CURL_D(pot, potd, nx, ny, nz, overlap, a(:,:,:,:,3), ad(:,:,:,:,3),.true.)
+  CALL SF_METRIC_SHOCK_ETA(tpot,nx,ny,nz,overlap,at(:,:,:,5),.false.)
+  CALL SF_METRIC_SHOCK_ETA(tpotd,nx,ny,nz,overlap,atd(:,:,:,5),.false.)
 ! V=div(x A_x). Differentiate this exact DISCRETE definition in time.
   volume = 0.d0
   volumet = 0.d0
@@ -4684,22 +4731,23 @@ SUBROUTINE SF_GCL_GEOMETRY_D(x, xd, y, yd, z, zd, wx, wxd, wy, wyd, wz, &
   CALL SF_METRIC_FINISH(volumet,-1,nx,ny,nz,overlap)
   CALL SF_METRIC_FINISH(volumetd,-1,nx,ny,nz,overlap)
   DO d=1,3
-    bd(:,:,:,d) = ctd(:,:,:,d) - at(:,:,:,d)*xd - x*atd(:,:,:,d) - a(:,:,:,d,1)*wxd - wx*ad(:,:,:,d,1)
-    b(:,:,:,d) = -(wx*a(:,:,:,d,1)) - x*at(:,:,:,d) + ct(:,:,:,d)
+    bd(:,:,:,d) = bd(:,:,:,d) - at(:,:,:,d)*xd - x*atd(:,:,:,d) - a(:,:,:,d,1)*wxd - wx*ad(:,:,:,d,1)
+    b(:,:,:,d) = -(wx*a(:,:,:,d,1)) - x*at(:,:,:,d) + b(:,:,:,d)
   END DO
 END SUBROUTINE SF_GCL_GEOMETRY_D
 
 !  Differentiation of sf_metric_curl in forward (tangent) mode:
 !   variations   of useful results: p c
 !   with respect to varying inputs: p c
-SUBROUTINE SF_METRIC_CURL_D(p, pd, nx, ny, nz, overlap, c, cd)
+SUBROUTINE SF_METRIC_CURL_D(p, pd, nx, ny, nz, overlap, c, cd, inputs_ready)
   IMPLICIT NONE
+  logical,intent(in)::inputs_ready
   INTEGER, INTENT(IN) :: nx, ny, nz, overlap
   REAL*8, INTENT(INOUT) :: p(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
   REAL*8, INTENT(INOUT) :: pd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
   REAL*8, INTENT(OUT) :: c(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
   REAL*8, INTENT(OUT) :: cd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
   ! Curl is linear. Apply the same directional stencils and boundary extension.
-  call sf_metric_curl(p,nx,ny,nz,overlap,c)
-  call sf_metric_curl(pd,nx,ny,nz,overlap,cd)
+  call sf_metric_curl(p,nx,ny,nz,overlap,c,inputs_ready)
+  call sf_metric_curl(pd,nx,ny,nz,overlap,cd,inputs_ready)
 END SUBROUTINE SF_METRIC_CURL_D

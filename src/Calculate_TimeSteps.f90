@@ -149,8 +149,12 @@ end Subroutine Calculate_CFL
 ! Estimate the fixed-step LNS CFL on the steady field using the same metric
 ! and spectral-radius definitions as Calculate_CFL. Only the diagnostic is returned.
 subroutine calculate_lns_base_cfl(display_cfl)
+  use sf_chain_metrics,only:use_gcl,sf_chain_geometry
+  use SF_CFD_Global,only:wallsxdxi,wallsydxi,wallszdxi,wallsxdzeta,wallsydzeta,wallszdzeta, &
+       wallnormalxdxi,wallnormalydxi,wallnormalzdxi,wallnormalxdzeta,wallnormalydzeta,wallnormalzdzeta, &
+       hetadxi,hetadeta,hetadzeta
   use SF_Constant, only: rk,overlap,LaxFriSmall
-  use SF_CFD_Global, only: nx_local,ny,nz_local,LNS_dt,ShockV_steady, &
+  use SF_CFD_Global, only: nx_local,ny,nz_local,LNS_dt,ShockV_steady,ModelType, &
        WallSx,WallSy,WallSz,WallNormalX,WallNormalY,WallNormalZ,ShockH_steady,Heta, &
        Rho0,P0,T0,U0,V0,W0,Gamma,Re_Ref,Pr_Ref,CSTHLND_REF
   use MPI_Global, only: MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ierr
@@ -169,16 +173,23 @@ subroutine calculate_lns_base_cfl(display_cfl)
   real(rk) :: alpha(3),metric_norm(3),viscous,local_rate,global_rate
   integer :: i,j,k,d
 
-  do j=1,ny
-    gx(:,j,:)=WallNormalX*ShockV_steady*Heta(:,j,:)
-    gy(:,j,:)=WallNormalY*ShockV_steady*Heta(:,j,:)
-    gz(:,j,:)=WallNormalZ*ShockV_steady*Heta(:,j,:)
-  enddo
-  call sf_gcl_geometry( &
-      spread(WallSx,2,ny)+spread(WallNormalX*ShockH_steady,2,ny)*Heta, &
-      spread(WallSy,2,ny)+spread(WallNormalY*ShockH_steady,2,ny)*Heta, &
-      spread(WallSz,2,ny)+spread(WallNormalZ*ShockH_steady,2,ny)*Heta,gx,gy,gz, &
-      nx_local,ny,nz_local,overlap,a,at,vol,vol_t,b,deriv,.false.)
+  if(use_gcl)then
+    do j=1,ny
+      gx(:,j,:)=WallNormalX*ShockV_steady*Heta(:,j,:)
+      gy(:,j,:)=WallNormalY*ShockV_steady*Heta(:,j,:)
+      gz(:,j,:)=WallNormalZ*ShockV_steady*Heta(:,j,:)
+    enddo
+    call sf_gcl_geometry( &
+        spread(WallSx,2,ny)+spread(WallNormalX*ShockH_steady,2,ny)*Heta, &
+        spread(WallSy,2,ny)+spread(WallNormalY*ShockH_steady,2,ny)*Heta, &
+        spread(WallSz,2,ny)+spread(WallNormalZ*ShockH_steady,2,ny)*Heta,gx,gy,gz, &
+        nx_local,ny,nz_local,overlap,a,at,vol,vol_t,b,deriv,.false.,ModelType==1)
+  else
+    call sf_chain_geometry(shockh_steady,shockv_steady,wallsxdxi,wallsydxi,wallszdxi,wallsxdzeta,wallsydzeta,wallszdzeta, &
+      wallnormalx,wallnormaly,wallnormalz,wallnormalxdxi,wallnormalydxi,wallnormalzdxi, &
+      wallnormalxdzeta,wallnormalydzeta,wallnormalzdzeta,heta,hetadxi,hetadeta,hetadzeta, &
+      modeltype,a,at,vol,vol_t,b)
+  endif
   do d=1,3
     gx=a(:,:,:,d,1)*U0+a(:,:,:,d,2)*V0+a(:,:,:,d,3)*W0+b(:,:,:,d)
     gy=sqrt(sum(a(:,:,:,d,:)**2,dim=4))*sqrt(Gamma*P0/Rho0)

@@ -449,7 +449,9 @@ end subroutine sf_symmetric_head
 !end function
 
 subroutine Initialize_Grid_For_Model
-  use SF_CFD_Global, only: ModelType
+  use MPI_Global, only: use_gcl
+  use SF_Constant, only: overlap
+  use SF_CFD_Global, only: ModelType,nx_local,ny,nz_local,HetaDxi,HetaDeta,HetaDzeta
   use MPI_Global, only: MyId, MPI_Abort, MPI_COMM_WORLD, ierr
   implicit none
 
@@ -466,4 +468,12 @@ subroutine Initialize_Grid_For_Model
     if (MyId == 0) write(*,*) 'Unsupported ModelType:',ModelType
     call MPI_Abort(MPI_COMM_WORLD,60,ierr)
   end select
+  ! Cache the static mapping derivatives once for local metric evaluation.
+  if(.not.use_gcl)then
+    call sf_halo_scalar(HetaDxi,nx_local,ny,nz_local,overlap,-1)
+    if(ModelType==1)then
+      call sf_halo_scalar(HetaDeta,nx_local,ny,nz_local,overlap,1)
+      call sf_halo_scalar(HetaDzeta,nx_local,ny,nz_local,overlap,1)
+    endif
+  endif
 end subroutine Initialize_Grid_For_Model

@@ -66,6 +66,7 @@ clean:
 
 $(BUILD)/Calculate_AcDeri.o: $(BUILD)/Module_Constant.o
 $(BUILD)/Calculate_Flux.o: $(BUILD)/Module_CFD.o $(BUILD)/Module_Constant.o $(BUILD)/Module_Parallel.o
+$(BUILD)/Calculate_TimeSteps.o $(BUILD)/Complete_Flux_un.o $(BUILD)/Complete_Flux_un_d.o: $(BUILD)/Calculate_Jaco.o
 $(BUILD)/Calculate_Jaco.o: $(BUILD)/Module_CFD.o $(BUILD)/Module_Constant.o $(BUILD)/Module_FD_5th.o $(BUILD)/Module_OutputParaView.o $(BUILD)/Module_Parallel.o
 $(BUILD)/Calculate_Pert.o: $(BUILD)/Module_CFD.o $(BUILD)/Module_Constant.o $(BUILD)/Module_Griddistributions.o $(BUILD)/Module_OutputParaView.o $(BUILD)/Module_Parallel.o $(BUILD)/Module_SFitting.o
 $(BUILD)/Calculate_TimeSteps.o: $(BUILD)/Module_CFD.o $(BUILD)/Module_Constant.o $(BUILD)/Module_Parallel.o

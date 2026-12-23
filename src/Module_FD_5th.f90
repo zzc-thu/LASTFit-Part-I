@@ -44,7 +44,69 @@ MODULE FD5_Order
                                                     &  ( -9.D0 - 0.5D0 * alpha_do) / BI, &
                                                     &  (  1.D0 + 1.D0 / 12.D0 * alpha_do) / BI/) 
 
+  private :: stencil_xi_row,stencil_eta_row,stencil_zeta_row
   contains
+
+  ! Sequence association folds (variable,x) into one contiguous row.
+  ! A unit step advances one component, a NumVar step one x point.
+  ! The caller has cleared the halos and handles one-sided closures.
+  subroutine stencil_xi_row(out,f,c)
+    real(rk),intent(inout)::out(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1-overlap:nz_local+overlap)
+    real(rk),intent(in)::f(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1-overlap:nz_local+overlap),c(-3:3)
+    integer(ik) q,j,k
+    do k=1,nz_local
+      do j=1,Ny
+        do q=1+NumVar*merge(3,0,ModelType==1 .and. npx==0),NumVar*(nx_local-merge(3,0,npx==npx0-1))
+          out(q,j,k) = c(-3)*f(q-3*NumVar,j,k) &
+                       + c(-2)*f(q-2*NumVar,j,k) &
+                       + c(-1)*f(q-1*NumVar,j,k) &
+                       + c( 0)*f(q,j,k) &
+                       + c( 1)*f(q+1*NumVar,j,k) &
+                       + c( 2)*f(q+2*NumVar,j,k) &
+                       + c( 3)*f(q+3*NumVar,j,k)
+        enddo
+      enddo
+    enddo
+  end subroutine
+
+  subroutine stencil_eta_row(out,f,c)
+    real(rk),intent(inout)::out(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1-overlap:nz_local+overlap)
+    real(rk),intent(in)::f(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1-overlap:nz_local+overlap),c(-3:3)
+    integer(ik) q,j,k
+    do k=1,nz_local
+      do j=4,Ny-3
+        do q=1,NumVar*nx_local
+          out(q,j,k) = c(-3)*f(q,j-3,k) &
+                       + c(-2)*f(q,j-2,k) &
+                       + c(-1)*f(q,j-1,k) &
+                       + c( 0)*f(q,j,k) &
+                       + c( 1)*f(q,j+1,k) &
+                       + c( 2)*f(q,j+2,k) &
+                       + c( 3)*f(q,j+3,k)
+        enddo
+      enddo
+    enddo
+  end subroutine
+
+  subroutine stencil_zeta_row(out,f,c)
+    real(rk),intent(inout)::out(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1-overlap:nz_local+overlap)
+    real(rk),intent(in)::f(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1-overlap:nz_local+overlap),c(-3:3)
+    integer(ik) q,j,k
+    do k=1,nz_local
+      do j=1,Ny
+        do q=1,NumVar*nx_local
+          out(q,j,k) = c(-3)*f(q,j,k-3) &
+                       + c(-2)*f(q,j,k-2) &
+                       + c(-1)*f(q,j,k-1) &
+                       + c( 0)*f(q,j,k) &
+                       + c( 1)*f(q,j,k+1) &
+                       + c( 2)*f(q,j,k+2) &
+                       + c( 3)*f(q,j,k+3)
+        enddo
+      enddo
+    enddo
+  end subroutine
+
 
 ! Xi direction normal derivatives f(:,:,:,:)
 subroutine Cal_Deri_Dxi_5th_up_numvar(df,f_loc)
@@ -55,22 +117,7 @@ subroutine Cal_Deri_Dxi_5th_up_numvar(df,f_loc)
    integer( kind = ik )::ic,jc,kc,iVar 
 
    call zero_derivative_halo(df)
-   ! To ensure the memory consist 
-   do kc = 1, nz_local
-     do jc = 1, Ny
-       do ic = merge(4,1,ModelType==1 .and. npx==0), nx_local-merge(3,0,npx==npx0-1)
-        do iVar = 1, NumVar
-        df(iVar,ic,jc,kc) = CO_FD_Upwind(-3) * f_loc(iVar,ic - 3,jc,kc) &
-                         &+ CO_FD_Upwind(-2) * f_loc(iVar,ic - 2,jc,kc) &
-                         &+ CO_FD_Upwind(-1) * f_loc(iVar,ic - 1,jc,kc) &
-                         &+ CO_FD_Upwind( 0) * f_loc(iVar,ic    ,jc,kc) &
-                         &+ CO_FD_Upwind( 1) * f_loc(iVar,ic + 1,jc,kc) &
-                         &+ CO_FD_Upwind( 2) * f_loc(iVar,ic + 2,jc,kc) &
-                         &+ CO_FD_Upwind( 3) * f_loc(iVar,ic + 3,jc,kc)
-        enddo
-       enddo
-     enddo
-   enddo
+   call stencil_xi_row(df,f_loc,CO_FD_Upwind)
 
    if( ModelType == 1)then 
    if(npx == 0) then
@@ -149,22 +196,7 @@ subroutine Cal_Deri_Dxi_5th_ce_numvar(df,f_loc)
    integer( kind = ik )::ic,jc,kc,iVar 
 
    call zero_derivative_halo(df)
-   ! To ensure the memory consist 
-   do kc = 1, nz_local
-     do jc = 1, Ny
-       do ic = merge(4,1,ModelType==1 .and. npx==0), nx_local-merge(3,0,npx==npx0-1)
-        do iVar = 1, NumVar
-        df(iVar,ic,jc,kc) = CO_FD_Center(-3) * f_loc(iVar,ic - 3,jc,kc) &
-                         &+ CO_FD_Center(-2) * f_loc(iVar,ic - 2,jc,kc) &
-                         &+ CO_FD_Center(-1) * f_loc(iVar,ic - 1,jc,kc) &
-                         &+ CO_FD_Center( 0) * f_loc(iVar,ic    ,jc,kc) &
-                         &+ CO_FD_Center( 1) * f_loc(iVar,ic + 1,jc,kc) &
-                         &+ CO_FD_Center( 2) * f_loc(iVar,ic + 2,jc,kc) &
-                         &+ CO_FD_Center( 3) * f_loc(iVar,ic + 3,jc,kc)
-        enddo
-       enddo
-     enddo
-   enddo
+   call stencil_xi_row(df,f_loc,CO_FD_Center)
 
    
    if( ModelType == 1)then 
@@ -247,22 +279,7 @@ subroutine Cal_Deri_Dxi_5th_do_numvar(df,f_loc)
    integer( kind = ik )::ic,jc,kc,iVar 
 
    call zero_derivative_halo(df)
-   ! To ensure the memory consist 
-   do kc = 1, nz_local
-     do jc = 1, Ny
-       do ic = merge(4,1,ModelType==1 .and. npx==0), nx_local-merge(3,0,npx==npx0-1)
-        do iVar = 1, NumVar
-        df(iVar,ic,jc,kc) = CO_FD_Dowind(-3) * f_loc(iVar,ic - 3,jc,kc) &
-                         &+ CO_FD_Dowind(-2) * f_loc(iVar,ic - 2,jc,kc) &
-                         &+ CO_FD_Dowind(-1) * f_loc(iVar,ic - 1,jc,kc) &
-                         &+ CO_FD_Dowind( 0) * f_loc(iVar,ic    ,jc,kc) &
-                         &+ CO_FD_Dowind( 1) * f_loc(iVar,ic + 1,jc,kc) &
-                         &+ CO_FD_Dowind( 2) * f_loc(iVar,ic + 2,jc,kc) &
-                         &+ CO_FD_Dowind( 3) * f_loc(iVar,ic + 3,jc,kc)
-        enddo
-       enddo
-     enddo
-   enddo
+   call stencil_xi_row(df,f_loc,CO_FD_Dowind)
    
    if( ModelType == 1)then  
    if(npx == 0) then
@@ -420,50 +437,88 @@ subroutine Cal_Deri_Dxi_5th_ce(df,f_loc)
    implicit none
    real( kind = rk ), intent(in)::f_loc(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
    real( kind = rk ), intent(out)::  df(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
+   call Cal_Deri_Dxi_5th_ce_rows(df,f_loc,Ny)
+end subroutine Cal_Deri_Dxi_5th_ce
+
+subroutine Cal_Deri_Dxi_5th_ce_rows(df,f_loc,nrows)
+   implicit none
+   integer(ik), intent(in)::nrows
+   real( kind = rk ), intent(in)::f_loc(1-overLap:nx_local+overLap,1:nrows,1-overLap:nz_local+overLap)
+   real( kind = rk ), intent(out)::  df(1-overLap:nx_local+overLap,1:nrows,1-overLap:nz_local+overLap)
+   call centered_x_core(df,f_loc,nrows,.false.)
+end subroutine Cal_Deri_Dxi_5th_ce_rows
+
+subroutine centered_x_core(df,f_loc,nrows,subtract)
+   implicit none
+   integer(ik), intent(in)::nrows
+   real( kind = rk ), intent(in)::f_loc(1-overLap:nx_local+overLap,1:nrows,1-overLap:nz_local+overLap)
+   real( kind = rk ), intent(inout)::  df(1-overLap:nx_local+overLap,1:nrows,1-overLap:nz_local+overLap)
    
+
+   logical, intent(in) :: subtract
+   if(.not.subtract)call zero_derivative_halo(df)
+   call centered_x_slab(df(:,:,1:nz_local),f_loc,nrows,subtract,1,nz_local)
+end subroutine centered_x_core
+
+! The input retains the full stencil. The caller owns output halo initialization.
+subroutine centered_x_slab(df,f_loc,nrows,subtract,kfirst,klast)
+   implicit none
+   integer(ik),intent(in)::kfirst,klast
+   integer(ik), intent(in)::nrows
+   real( kind = rk ), intent(in)::f_loc(1-overLap:nx_local+overLap,1:nrows,1-overLap:nz_local+overLap)
+   real( kind = rk ), intent(inout)::  df(1-overLap:nx_local+overLap,1:nrows,kfirst:klast)
+
    integer( kind = ik )::ic,jc,kc 
 
-   call zero_derivative_halo(df)
-   ! To ensure the memory consist 
-   do kc = 1, nz_local
-     do jc = 1, Ny
+   logical, intent(in) :: subtract
+   real(rk) :: deriv
+   do kc = kfirst,klast
+     do jc = 1, nrows
        do ic = merge(4,1,ModelType==1 .and. npx==0), nx_local-merge(3,0,npx==npx0-1)
-        df(ic,jc,kc) = CO_FD_Center(-3) * f_loc(ic - 3,jc,kc) &
+        deriv = CO_FD_Center(-3) * f_loc(ic - 3,jc,kc) &
                     &+ CO_FD_Center(-2) * f_loc(ic - 2,jc,kc) &
                     &+ CO_FD_Center(-1) * f_loc(ic - 1,jc,kc) &
                     &+ CO_FD_Center( 0) * f_loc(ic    ,jc,kc) &
                     &+ CO_FD_Center( 1) * f_loc(ic + 1,jc,kc) &
                     &+ CO_FD_Center( 2) * f_loc(ic + 2,jc,kc) &
                     &+ CO_FD_Center( 3) * f_loc(ic + 3,jc,kc)
+        if(subtract)deriv=df(ic,jc,kc)-deriv
+        df(ic,jc,kc)=deriv
        enddo
      enddo
    enddo
    
   if( ModelType == 1)then
    if(npx == 0) then
-    do kc = 1,nz_local
-     do jc = 1,Ny
+    do kc = kfirst,klast
+     do jc = 1,nrows
       ic = 1
-      df(ic,jc,kc) = BC1(1) * f_loc(ic  ,jc,kc) &
+      deriv = BC1(1) * f_loc(ic  ,jc,kc) &
                   &+ BC1(2) * f_loc(ic+1,jc,kc) &
                   &+ BC1(3) * f_loc(ic+2,jc,kc) &
                   &+ BC1(4) * f_loc(ic+3,jc,kc) &
                   &+ BC1(5) * f_loc(ic+4,jc,kc)
+      if(subtract)deriv=df(ic,jc,kc)-deriv
+      df(ic,jc,kc)=deriv
   
       ic = 2
-      df(ic,jc,kc) = BC2(1) * f_loc(ic-1,jc,kc) &
+      deriv = BC2(1) * f_loc(ic-1,jc,kc) &
                   &+ BC2(2) * f_loc(ic  ,jc,kc) &
                   &+ BC2(3) * f_loc(ic+1,jc,kc) &
                   &+ BC2(4) * f_loc(ic+2,jc,kc) &
                   &+ BC2(5) * f_loc(ic+3,jc,kc)
+      if(subtract)deriv=df(ic,jc,kc)-deriv
+      df(ic,jc,kc)=deriv
   
   
       ic = 3                                
-      df(ic,jc,kc) = BC3(1) * f_loc(ic-2,jc,kc) &
+      deriv = BC3(1) * f_loc(ic-2,jc,kc) &
                   &+ BC3(2) * f_loc(ic-1,jc,kc) &
                   &+ BC3(3) * f_loc(ic  ,jc,kc) &
                   &+ BC3(4) * f_loc(ic+1,jc,kc) &
                   &+ BC3(5) * f_loc(ic+2,jc,kc)
+      if(subtract)deriv=df(ic,jc,kc)-deriv
+      df(ic,jc,kc)=deriv
      enddo 
     enddo
    endif
@@ -471,34 +526,40 @@ subroutine Cal_Deri_Dxi_5th_ce(df,f_loc)
   endif
   
    if(npx == npx0 - 1) then
-    do kc = 1,nz_local
-     do jc = 1,Ny
+    do kc = kfirst,klast
+     do jc = 1,nrows
       ic = nx_local
-      df(ic,jc,kc) =- BC1(1) * f_loc(ic  ,jc,kc) &
+      deriv =- BC1(1) * f_loc(ic  ,jc,kc) &
                    &- BC1(2) * f_loc(ic-1,jc,kc) &
                    &- BC1(3) * f_loc(ic-2,jc,kc) &
                    &- BC1(4) * f_loc(ic-3,jc,kc) &
                    &- BC1(5) * f_loc(ic-4,jc,kc)
+      if(subtract)deriv=df(ic,jc,kc)-deriv
+      df(ic,jc,kc)=deriv
 
       ic = nx_local-1
-      df(ic,jc,kc) =- BC2(1) * f_loc(ic+1,jc,kc) &
+      deriv =- BC2(1) * f_loc(ic+1,jc,kc) &
                    &- BC2(2) * f_loc(ic  ,jc,kc) &
                    &- BC2(3) * f_loc(ic-1,jc,kc) &
                    &- BC2(4) * f_loc(ic-2,jc,kc) &
                    &- BC2(5) * f_loc(ic-3,jc,kc)
+      if(subtract)deriv=df(ic,jc,kc)-deriv
+      df(ic,jc,kc)=deriv
 
       ic = nx_local-2                                
-      df(ic,jc,kc) = -BC3(1) * f_loc(ic+2,jc,kc) &
+      deriv = -BC3(1) * f_loc(ic+2,jc,kc) &
                    &- BC3(2) * f_loc(ic+1,jc,kc) &
                    &- BC3(3) * f_loc(ic  ,jc,kc) &
                    &- BC3(4) * f_loc(ic-1,jc,kc) &
                    &- BC3(5) * f_loc(ic-2,jc,kc)
+      if(subtract)deriv=df(ic,jc,kc)-deriv
+      df(ic,jc,kc)=deriv
      enddo 
     enddo
    endif
   
   
-end subroutine Cal_Deri_Dxi_5th_ce
+end subroutine centered_x_slab
 
 !subroutine Cal_Deri_Dxi_5th_do(df,f_loc)
 !   implicit none
@@ -593,22 +654,7 @@ subroutine Cal_Deri_Deta_5th_up_numvar(df,f_loc)
    integer( kind = ik )::ic,jc,kc,iVar 
 
    call zero_derivative_halo(df)
-   ! To ensure the memory consist 
-   do kc = 1, nz_local
-     do jc = 4, Ny - 3
-       do ic = 1, nx_local
-        do iVar = 1, NumVar
-        df(iVar,ic,jc,kc) = CO_FD_Upwind(-3) * f_loc(iVar,ic,jc - 3,kc) &
-                         &+ CO_FD_Upwind(-2) * f_loc(iVar,ic,jc - 2,kc) &
-                         &+ CO_FD_Upwind(-1) * f_loc(iVar,ic,jc - 1,kc) &
-                         &+ CO_FD_Upwind( 0) * f_loc(iVar,ic,jc    ,kc) &
-                         &+ CO_FD_Upwind( 1) * f_loc(iVar,ic,jc + 1,kc) &
-                         &+ CO_FD_Upwind( 2) * f_loc(iVar,ic,jc + 2,kc) &
-                         &+ CO_FD_Upwind( 3) * f_loc(iVar,ic,jc + 3,kc)
-        enddo
-       enddo
-     enddo
-   enddo
+   call stencil_eta_row(df,f_loc,CO_FD_Upwind)
 
     do kc = 1,nz_local
      do ic = 1,nx_local
@@ -680,22 +726,7 @@ subroutine Cal_Deri_Deta_5th_ce_numvar(df,f_loc)
    integer( kind = ik )::ic,jc,kc,iVar 
 
    call zero_derivative_halo(df)
-   ! To ensure the memory consist 
-   do kc = 1, nz_local
-     do jc = 4, Ny-3
-       do ic = 1, nx_local
-        do iVar = 1, NumVar
-        df(iVar,ic,jc,kc) = CO_FD_Center(-3) * f_loc(iVar,ic,jc - 3,kc) &
-                         &+ CO_FD_Center(-2) * f_loc(iVar,ic,jc - 2,kc) &
-                         &+ CO_FD_Center(-1) * f_loc(iVar,ic,jc - 1,kc) &
-                         &+ CO_FD_Center( 0) * f_loc(iVar,ic,jc    ,kc) &
-                         &+ CO_FD_Center( 1) * f_loc(iVar,ic,jc + 1,kc) &
-                         &+ CO_FD_Center( 2) * f_loc(iVar,ic,jc + 2,kc) &
-                         &+ CO_FD_Center( 3) * f_loc(iVar,ic,jc + 3,kc)
-        enddo
-       enddo
-     enddo
-   enddo
+   call stencil_eta_row(df,f_loc,CO_FD_Center)
 
     do kc = 1,nz_local
      do ic = 1,nx_local
@@ -767,22 +798,7 @@ subroutine Cal_Deri_Deta_5th_do_numvar(df,f_loc)
    integer( kind = ik )::ic,jc,kc,iVar 
 
    call zero_derivative_halo(df)
-   ! To ensure the memory consist 
-   do kc = 1, nz_local
-     do jc = 4, Ny-3
-       do ic = 1, nx_local
-        do iVar = 1, NumVar
-        df(iVar,ic,jc,kc) = CO_FD_Dowind(-3) * f_loc(iVar,ic,jc - 3,kc) &
-                         &+ CO_FD_Dowind(-2) * f_loc(iVar,ic,jc - 2,kc) &
-                         &+ CO_FD_Dowind(-1) * f_loc(iVar,ic,jc - 1,kc) &
-                         &+ CO_FD_Dowind( 0) * f_loc(iVar,ic,jc    ,kc) &
-                         &+ CO_FD_Dowind( 1) * f_loc(iVar,ic,jc + 1,kc) &
-                         &+ CO_FD_Dowind( 2) * f_loc(iVar,ic,jc + 2,kc) &
-                         &+ CO_FD_Dowind( 3) * f_loc(iVar,ic,jc + 3,kc)
-        enddo
-       enddo
-     enddo
-   enddo
+   call stencil_eta_row(df,f_loc,CO_FD_Dowind)
 
     do kc = 1,nz_local
      do ic = 1,nx_local
@@ -925,75 +941,109 @@ subroutine Cal_Deri_Deta_5th_ce(df,f_loc)
    implicit none
    real( kind = rk ), intent(in)::f_loc(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
    real( kind = rk ), intent(out)::  df(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
+   call centered_y_core(df,f_loc,.false.)
+end subroutine Cal_Deri_Deta_5th_ce
+
+subroutine centered_y_core(df,f_loc,subtract)
+   implicit none
+   real( kind = rk ), intent(in)::f_loc(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
+   real( kind = rk ), intent(inout)::  df(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
    
+
+   logical, intent(in) :: subtract
+   if(.not.subtract)call zero_derivative_halo(df)
+   call centered_y_slab(df(:,:,1:nz_local),f_loc,subtract,1,nz_local)
+end subroutine centered_y_core
+
+! The input retains the full stencil. The caller owns output halo initialization.
+subroutine centered_y_slab(df,f_loc,subtract,kfirst,klast)
+   implicit none
+   integer(ik),intent(in)::kfirst,klast
+   real( kind = rk ), intent(in)::f_loc(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
+   real( kind = rk ), intent(inout)::  df(1-overLap:nx_local+overLap,1:Ny,kfirst:klast)
+
    integer( kind = ik )::ic,jc,kc 
 
-   call zero_derivative_halo(df)
-   ! To ensure the memory consist 
-   do kc = 1, nz_local
+   logical, intent(in) :: subtract
+   real(rk) :: deriv
+   do kc = kfirst,klast
      do jc = 4, Ny-3
        do ic = 1, nx_local
-        df(ic,jc,kc) = CO_FD_Center(-3) * f_loc(ic,jc - 3,kc) &
+        deriv = CO_FD_Center(-3) * f_loc(ic,jc - 3,kc) &
                     &+ CO_FD_Center(-2) * f_loc(ic,jc - 2,kc) &
                     &+ CO_FD_Center(-1) * f_loc(ic,jc - 1,kc) &
                     &+ CO_FD_Center( 0) * f_loc(ic,jc    ,kc) &
                     &+ CO_FD_Center( 1) * f_loc(ic,jc + 1,kc) &
                     &+ CO_FD_Center( 2) * f_loc(ic,jc + 2,kc) &
                     &+ CO_FD_Center( 3) * f_loc(ic,jc + 3,kc)
+        if(subtract)deriv=df(ic,jc,kc)-deriv
+        df(ic,jc,kc)=deriv
        enddo
      enddo
    enddo
 
-    do kc = 1,nz_local
+    do kc = kfirst,klast
      do ic = 1,nx_local
       jc = 1
-      df(ic,jc,kc) = BC1(1) * f_loc(ic,jc  ,kc) &
+      deriv = BC1(1) * f_loc(ic,jc  ,kc) &
                   &+ BC1(2) * f_loc(ic,jc+1,kc) &
                   &+ BC1(3) * f_loc(ic,jc+2,kc) &
                   &+ BC1(4) * f_loc(ic,jc+3,kc) &
                   &+ BC1(5) * f_loc(ic,jc+4,kc)
+      if(subtract)deriv=df(ic,jc,kc)-deriv
+      df(ic,jc,kc)=deriv
                   
       jc = 2
-      df(ic,jc,kc) = BC2(1) * f_loc(ic,jc-1,kc) &
+      deriv = BC2(1) * f_loc(ic,jc-1,kc) &
                   &+ BC2(2) * f_loc(ic,jc  ,kc) &
                   &+ BC2(3) * f_loc(ic,jc+1,kc) &
                   &+ BC2(4) * f_loc(ic,jc+2,kc) &
                   &+ BC2(5) * f_loc(ic,jc+3,kc)
+      if(subtract)deriv=df(ic,jc,kc)-deriv
+      df(ic,jc,kc)=deriv
 
       jc = 3                                
-      df(ic,jc,kc) = BC3(1) * f_loc(ic,jc-2,kc) &
+      deriv = BC3(1) * f_loc(ic,jc-2,kc) &
                   &+ BC3(2) * f_loc(ic,jc-1,kc) &
                   &+ BC3(3) * f_loc(ic,jc  ,kc) &
                   &+ BC3(4) * f_loc(ic,jc+1,kc) &
                   &+ BC3(5) * f_loc(ic,jc+2,kc)
+      if(subtract)deriv=df(ic,jc,kc)-deriv
+      df(ic,jc,kc)=deriv
      enddo 
     enddo
 
-    do kc = 1,nz_local
+    do kc = kfirst,klast
      do ic = 1,nx_local
       jc = Ny
-      df(ic,jc,kc) =- BC1(1) * f_loc(ic,jc  ,kc) &
+      deriv =- BC1(1) * f_loc(ic,jc  ,kc) &
                    &- BC1(2) * f_loc(ic,jc-1,kc) &
                    &- BC1(3) * f_loc(ic,jc-2,kc) &
                    &- BC1(4) * f_loc(ic,jc-3,kc) &
                    &- BC1(5) * f_loc(ic,jc-4,kc)
+      if(subtract)deriv=df(ic,jc,kc)-deriv
+      df(ic,jc,kc)=deriv
 
       jc = Ny - 1
-      df(ic,jc,kc) =- BC2(1) * f_loc(ic,jc+1,kc) &
+      deriv =- BC2(1) * f_loc(ic,jc+1,kc) &
                    &- BC2(2) * f_loc(ic,jc  ,kc) &
                    &- BC2(3) * f_loc(ic,jc-1,kc) &
                    &- BC2(4) * f_loc(ic,jc-2,kc) &
                    &- BC2(5) * f_loc(ic,jc-3,kc)
+      if(subtract)deriv=df(ic,jc,kc)-deriv
+      df(ic,jc,kc)=deriv
 
       jc = Ny - 2                                
-      df(ic,jc,kc) = -BC3(1) * f_loc(ic,jc+2,kc) &
+      deriv = -BC3(1) * f_loc(ic,jc+2,kc) &
                    &- BC3(2) * f_loc(ic,jc+1,kc) &
                    &- BC3(3) * f_loc(ic,jc  ,kc) &
                    &- BC3(4) * f_loc(ic,jc-1,kc) &
                    &- BC3(5) * f_loc(ic,jc-2,kc)
+      if(subtract)deriv=df(ic,jc,kc)-deriv
+      df(ic,jc,kc)=deriv
      enddo 
     enddo
-end subroutine Cal_Deri_Deta_5th_ce
+end subroutine centered_y_slab
 
 subroutine Cal_Deri_Deta_5th_do(df,f_loc)
    implicit none
@@ -1313,22 +1363,7 @@ subroutine Cal_Deri_Dzeta_5th_up_per_numvar(df,f_loc)
    integer( kind = ik )::ic,jc,kc,iVar 
 
    call zero_derivative_halo(df)
-   ! To ensure the memory consist 
-   do kc = 1, nz_local
-     do jc = 1, Ny
-       do ic = 1, nx_local
-        do iVar = 1,NumVar
-        df(iVar,ic,jc,kc) = CO_FD_Upwind(-3) * f_loc(iVar,ic,jc,kc - 3) &
-                         &+ CO_FD_Upwind(-2) * f_loc(iVar,ic,jc,kc - 2) &
-                         &+ CO_FD_Upwind(-1) * f_loc(iVar,ic,jc,kc - 1) &
-                         &+ CO_FD_Upwind( 0) * f_loc(iVar,ic,jc,kc    ) &
-                         &+ CO_FD_Upwind( 1) * f_loc(iVar,ic,jc,kc + 1) &
-                         &+ CO_FD_Upwind( 2) * f_loc(iVar,ic,jc,kc + 2) &
-                         &+ CO_FD_Upwind( 3) * f_loc(iVar,ic,jc,kc + 3)
-        enddo
-       enddo
-     enddo
-   enddo
+   call stencil_zeta_row(df,f_loc,CO_FD_Upwind)
 end subroutine Cal_Deri_Dzeta_5th_up_per_numvar
 
 subroutine Cal_Deri_Dzeta_5th_ce_per_numvar(df,f_loc)
@@ -1339,22 +1374,7 @@ subroutine Cal_Deri_Dzeta_5th_ce_per_numvar(df,f_loc)
    integer( kind = ik )::ic,jc,kc,iVar 
 
    call zero_derivative_halo(df)
-   ! To ensure the memory consist 
-   do kc = 1, nz_local
-     do jc = 1, Ny
-       do ic = 1, nx_local
-        do iVar = 1,NumVar
-        df(iVar,ic,jc,kc) = CO_FD_Center(-3) * f_loc(iVar,ic,jc,kc - 3) &
-                         &+ CO_FD_Center(-2) * f_loc(iVar,ic,jc,kc - 2) &
-                         &+ CO_FD_Center(-1) * f_loc(iVar,ic,jc,kc - 1) &
-                         &+ CO_FD_Center( 0) * f_loc(iVar,ic,jc,kc    ) &
-                         &+ CO_FD_Center( 1) * f_loc(iVar,ic,jc,kc + 1) &
-                         &+ CO_FD_Center( 2) * f_loc(iVar,ic,jc,kc + 2) &
-                         &+ CO_FD_Center( 3) * f_loc(iVar,ic,jc,kc + 3)
-        enddo
-       enddo
-     enddo
-   enddo
+   call stencil_zeta_row(df,f_loc,CO_FD_Center)
 end subroutine Cal_Deri_Dzeta_5th_ce_per_numvar
 
 !subroutine cal_deri_dzeta_5th_ce_numvar(df,f_loc)
@@ -1458,22 +1478,7 @@ subroutine Cal_Deri_Dzeta_5th_do_per_numvar(df,f_loc)
    integer( kind = ik )::ic,jc,kc,iVar 
 
    call zero_derivative_halo(df)
-   ! To ensure the memory consist 
-   do kc = 1, nz_local
-     do jc = 1, Ny
-       do ic = 1, nx_local
-        do iVar = 1,NumVar
-        df(iVar,ic,jc,kc) = CO_FD_Dowind(-3) * f_loc(iVar,ic,jc,kc - 3) &
-                         &+ CO_FD_Dowind(-2) * f_loc(iVar,ic,jc,kc - 2) &
-                         &+ CO_FD_Dowind(-1) * f_loc(iVar,ic,jc,kc - 1) &
-                         &+ CO_FD_Dowind( 0) * f_loc(iVar,ic,jc,kc    ) &
-                         &+ CO_FD_Dowind( 1) * f_loc(iVar,ic,jc,kc + 1) &
-                         &+ CO_FD_Dowind( 2) * f_loc(iVar,ic,jc,kc + 2) &
-                         &+ CO_FD_Dowind( 3) * f_loc(iVar,ic,jc,kc + 3)
-        enddo
-       enddo
-     enddo
-   enddo
+   call stencil_zeta_row(df,f_loc,CO_FD_Dowind)
 end subroutine Cal_Deri_Dzeta_5th_do_per_numvar
 
 ! Zeta direction periodic derivatives f(:,:,:)
@@ -1505,25 +1510,57 @@ subroutine Cal_Deri_Dzeta_5th_ce_per(df,f_loc)
    implicit none
    real( kind = rk ), intent(in)::f_loc(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
    real( kind = rk ), intent(out)::  df(1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
+   call Cal_Deri_Dzeta_5th_ce_per_rows(df,f_loc,Ny)
+end subroutine Cal_Deri_Dzeta_5th_ce_per
+
+subroutine Cal_Deri_Dzeta_5th_ce_per_rows(df,f_loc,nrows)
+   implicit none
+   integer(ik), intent(in)::nrows
+   real( kind = rk ), intent(in)::f_loc(1-overLap:nx_local+overLap,1:nrows,1-overLap:nz_local+overLap)
+   real( kind = rk ), intent(out)::  df(1-overLap:nx_local+overLap,1:nrows,1-overLap:nz_local+overLap)
+   call centered_z_core(df,f_loc,nrows,.false.)
+end subroutine Cal_Deri_Dzeta_5th_ce_per_rows
+
+subroutine centered_z_core(df,f_loc,nrows,subtract)
+   implicit none
+   integer(ik), intent(in)::nrows
+   real( kind = rk ), intent(in)::f_loc(1-overLap:nx_local+overLap,1:nrows,1-overLap:nz_local+overLap)
+   real( kind = rk ), intent(inout)::  df(1-overLap:nx_local+overLap,1:nrows,1-overLap:nz_local+overLap)
    
+
+   logical, intent(in) :: subtract
+   if(.not.subtract)call zero_derivative_halo(df)
+   call centered_z_slab(df(:,:,1:nz_local),f_loc,nrows,subtract,1,nz_local)
+end subroutine centered_z_core
+
+! The input retains the full stencil. The caller owns output halo initialization.
+subroutine centered_z_slab(df,f_loc,nrows,subtract,kfirst,klast)
+   implicit none
+   integer(ik),intent(in)::kfirst,klast
+   integer(ik), intent(in)::nrows
+   real( kind = rk ), intent(in)::f_loc(1-overLap:nx_local+overLap,1:nrows,1-overLap:nz_local+overLap)
+   real( kind = rk ), intent(inout)::  df(1-overLap:nx_local+overLap,1:nrows,kfirst:klast)
+
    integer( kind = ik )::ic,jc,kc 
 
-   call zero_derivative_halo(df)
-   ! To ensure the memory consist 
-   do kc = 1, nz_local
-     do jc = 1, Ny
+   logical, intent(in) :: subtract
+   real(rk) :: deriv
+   do kc = kfirst,klast
+     do jc = 1, nrows
        do ic = 1, nx_local
-        df(ic,jc,kc) = CO_FD_Center(-3) * f_loc(ic,jc,kc - 3) &
+        deriv = CO_FD_Center(-3) * f_loc(ic,jc,kc - 3) &
                     &+ CO_FD_Center(-2) * f_loc(ic,jc,kc - 2) &
                     &+ CO_FD_Center(-1) * f_loc(ic,jc,kc - 1) &
                     &+ CO_FD_Center( 0) * f_loc(ic,jc,kc    ) &
                     &+ CO_FD_Center( 1) * f_loc(ic,jc,kc + 1) &
                     &+ CO_FD_Center( 2) * f_loc(ic,jc,kc + 2) &
                     &+ CO_FD_Center( 3) * f_loc(ic,jc,kc + 3)
+        if(subtract)deriv=df(ic,jc,kc)-deriv
+        df(ic,jc,kc)=deriv
        enddo
      enddo
    enddo
-end subroutine Cal_Deri_Dzeta_5th_ce_per
+end subroutine centered_z_slab
 
 subroutine Cal_Deri_Dzeta_5th_do_per(df,f_loc)
    implicit none
@@ -1850,17 +1887,17 @@ subroutine sf_surf_z_d(df,dfd,f,fd,nx,nz,overlap)
 end subroutine sf_surf_z_d
 
 subroutine sf_grad_x(df,f,nx,ny,nz,overlap)
- use FD5_Order,only: Cal_Deri_Dxi_5th_ce
- use FD1st_order,only: Cal_Deri_Dxi_2nd_ce
+ use FD5_Order,only: Cal_Deri_Dxi_5th_ce_rows
+ use FD1st_order,only: Cal_Deri_Dxi_2nd_ce_rows
  use SF_CFD_Global,only: Select_Scheme
  implicit none
  integer,intent(in)::nx,ny,nz,overlap
  real(8),intent(in)::f(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
  real(8),intent(out)::df(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
  if(Select_Scheme == 1)then
- call Cal_Deri_Dxi_2nd_ce(df,f)
+ call Cal_Deri_Dxi_2nd_ce_rows(df,f,ny)
  else
- call Cal_Deri_Dxi_5th_ce(df,f)
+ call Cal_Deri_Dxi_5th_ce_rows(df,f,ny)
  endif
 end subroutine sf_grad_x
 
@@ -1898,17 +1935,17 @@ subroutine sf_grad_y_d(df,dfd,f,fd,nx,ny,nz,overlap)
 end subroutine sf_grad_y_d
 
 subroutine sf_grad_z(df,f,nx,ny,nz,overlap)
- use FD5_Order,only: Cal_Deri_Dzeta_5th_ce_per
- use FD1st_order,only: Cal_Deri_Dzeta_2nd_ce_per
+ use FD5_Order,only: Cal_Deri_Dzeta_5th_ce_per_rows
+ use FD1st_order,only: Cal_Deri_Dzeta_2nd_ce_per_rows
  use SF_CFD_Global,only: Select_Scheme
  implicit none
  integer,intent(in)::nx,ny,nz,overlap
  real(8),intent(in)::f(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
  real(8),intent(out)::df(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
  if(Select_Scheme == 1)then
- call Cal_Deri_Dzeta_2nd_ce_per(df,f)
+ call Cal_Deri_Dzeta_2nd_ce_per_rows(df,f,ny)
  else
- call Cal_Deri_Dzeta_5th_ce_per(df,f)
+ call Cal_Deri_Dzeta_5th_ce_per_rows(df,f,ny)
  endif
 end subroutine sf_grad_z
 

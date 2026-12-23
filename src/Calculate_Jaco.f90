@@ -1,4 +1,131 @@
+! Direct product-rule metrics for r = S + n H g, g = Heta.
+! Only surface derivatives vary with the state. The static mapping and its
+! derivatives have already been exchanged during grid initialization.
+module sf_chain_metrics
+  use SF_Constant, only: overlap
+  use MPI_Global, only: npx,npx0,use_gcl
+  implicit none
+  private
+  public :: sf_chain_geometry, use_gcl
+contains
+  ! Avoid array constructors in this point loop: ifort /heap-arrays allocates temporaries.
+  pure function cross(u,v) result(c)
+    real(8),intent(in)::u(3),v(3)
+    real(8)::c(3)
+    c(1)=u(2)*v(3)-u(3)*v(2)
+    c(2)=u(3)*v(1)-u(1)*v(3)
+    c(3)=u(1)*v(2)-u(2)*v(1)
+  end function
+
+  subroutine sf_chain_geometry(h,v,sxx,syx,szx,sxz,syz,szz,n1,n2,n3,n1x,n2x,n3x,n1z,n2z,n3z, &
+                               g,gx,gy,gz,model,a,at,vol,vt,b,dr,hd,vd,ad,atd,vold,vtd,bd)
+    integer,parameter::lo=1-overlap
+    integer,intent(in)::model
+    real(8),dimension(lo:,lo:),intent(in)::h,v,sxx,syx,szx,sxz,syz,szz,n1,n2,n3,n1x,n2x,n3x,n1z,n2z,n3z
+    real(8),dimension(lo:,:,lo:),intent(in)::g,gx,gy,gz
+    real(8),intent(out)::a(lo:,:,lo:,:,:),at(lo:,:,lo:,:),vol(lo:,:,lo:),vt(lo:,:,lo:),b(lo:,:,lo:,:)
+    real(8),optional,intent(out)::dr(lo:,:,lo:,:,:)
+    real(8),optional,intent(in)::hd(lo:,lo:),vd(lo:,lo:)
+    real(8),optional,intent(out)::ad(lo:,:,lo:,:,:),atd(lo:,:,lo:,:),vold(lo:,:,lo:),vtd(lo:,:,lo:),bd(lo:,:,lo:,:)
+    real(8)::dh(lo:ubound(h,1),lo:ubound(h,2),2,merge(4,2,present(hd)))
+    real(8)::n(3),ng(3),ds(3,3),dn(3,3),dg(3,3),r(3,3),w(3,3),rd(3,3),wd(3,3)
+    real(8)::co(3,3),ct(3,3),cd(3,3),ctd(3,3),vel(3),veld(3)
+    integer::i,ii,j,k,d,p,q,nx,nz,imin,imax
+    nx=size(h,1)-2*overlap
+    nz=size(h,2)-2*overlap
+    imin=merge(1,lo,npx==0.and.model==1)
+    imax=merge(nx,nx+overlap,npx==npx0-1)
+    call slopes(h,1)
+    call slopes(v,2)
+    if(present(hd))then
+      call slopes(hd,3)
+      call slopes(vd,4)
+    endif
+    ds(:,2)=0.d0
+    dn(:,2)=0.d0
+    do k=lo,nz+overlap
+      do ii=lo,nx+overlap
+        ! One-sided end closures need a finite extension. Do not clamp the pole.
+        i=max(imin,min(ii,imax))
+        n(1)=n1(i,k)
+        n(2)=n2(i,k)
+        n(3)=n3(i,k)
+        ds(1,1)=sxx(i,k)
+        ds(2,1)=syx(i,k)
+        ds(3,1)=szx(i,k)
+        ds(1,3)=sxz(i,k)
+        ds(2,3)=syz(i,k)
+        ds(3,3)=szz(i,k)
+        dn(1,1)=n1x(i,k)
+        dn(2,1)=n2x(i,k)
+        dn(3,1)=n3x(i,k)
+        dn(1,3)=n1z(i,k)
+        dn(2,3)=n2z(i,k)
+        dn(3,3)=n3z(i,k)
+        do j=1,size(g,2)
+          ng=n*g(i,j,k)
+          dg(:,1)=dn(:,1)*g(i,j,k)+n*gx(i,j,k)
+          dg(:,2)=n*gy(i,j,k)
+          dg(:,3)=dn(:,3)*g(i,j,k)+n*gz(i,j,k)
+          r=ds+mapping(h(i,k),1)
+          w=mapping(v(i,k),2)
+          vel=ng*v(i,k)
+          do d=1,3
+            p=mod(d,3)+1
+            q=mod(p,3)+1
+            co(d,:)=cross(r(:,p),r(:,q))
+            ct(d,:)=cross(w(:,p),r(:,q))+cross(r(:,p),w(:,q))
+          enddo
+          if(present(dr))dr(ii,j,k,:,:)=r
+          a(ii,j,k,:,:)=co
+          at(ii,j,k,1:3)=ct(:,1)
+          at(ii,j,k,4:5)=ct(2,2:3)
+          vol(ii,j,k)=dot_product(r(:,1),co(1,:))
+          vt(ii,j,k)=sum(co*transpose(w))
+          b(ii,j,k,:)=-matmul(co,vel)
+          if(.not.present(hd))cycle
+          ! Differentiate the same cofactors, determinant and grid flux for Jv.
+          rd=mapping(hd(i,k),3)
+          wd=mapping(vd(i,k),4)
+          veld=ng*vd(i,k)
+          do d=1,3
+            p=mod(d,3)+1
+            q=mod(p,3)+1
+            cd(d,:)=cross(rd(:,p),r(:,q))+cross(r(:,p),rd(:,q))
+            ctd(d,:)=cross(wd(:,p),r(:,q))+cross(w(:,p),rd(:,q)) &
+                    +cross(rd(:,p),w(:,q))+cross(r(:,p),wd(:,q))
+          enddo
+          ad(ii,j,k,:,:)=cd
+          atd(ii,j,k,1:3)=ctd(:,1)
+          atd(ii,j,k,4:5)=ctd(2,2:3)
+          vold(ii,j,k)=sum(co*transpose(rd))
+          vtd(ii,j,k)=sum(cd*transpose(w)+co*transpose(wd))
+          bd(ii,j,k,:)=-matmul(cd,vel)-matmul(co,veld)
+        enddo
+      enddo
+    enddo
+  contains
+    subroutine slopes(f,m)
+      real(8),intent(in)::f(lo:,lo:)
+      integer,intent(in)::m
+      call sf_surf_x(dh(:,:,1,m),f,nx,nz,overlap)
+      call sf_surf_z(dh(:,:,2,m),f,nx,nz,overlap)
+      call sf_halo_surface(dh(:,:,1,m),nx,nz,overlap,-1)
+      call sf_halo_surface(dh(:,:,2,m),nx,nz,overlap,1)
+    end subroutine
+    function mapping(f,m) result(grad)
+      real(8),intent(in)::f
+      integer,intent(in)::m
+      real(8)::grad(3,3)
+      grad=dg*f
+      grad(:,1)=grad(:,1)+ng*dh(i,k,1,m)
+      grad(:,3)=grad(:,3)+ng*dh(i,k,2,m)
+    end function
+  end subroutine
+end module sf_chain_metrics
+
 subroutine Calculate_Jaco
+ use sf_chain_metrics,only:use_gcl,sf_chain_geometry
  use SF_Constant,only:overlap
  use SF_CFD_Global
  implicit none
@@ -24,8 +151,15 @@ accepted_lf_alpha=0.d0
     enddo
     enddo
     enddo
-    call sf_gcl_geometry(x_grid,y_grid,z_grid,gcl_w(:,:,:,1),gcl_w(:,:,:,2),gcl_w(:,:,:,3), nx_local,ny,nz_local, &
-      & overlap,gcl_a,gcl_at,gcl_vol,gcl_vt,gcl_b,gcl_dr,.true.)
+  if(use_gcl)then
+      call sf_gcl_geometry(x_grid,y_grid,z_grid,gcl_w(:,:,:,1),gcl_w(:,:,:,2),gcl_w(:,:,:,3), nx_local,ny,nz_local, &
+        & overlap,gcl_a,gcl_at,gcl_vol,gcl_vt,gcl_b,gcl_dr,.true.,modeltype==1)
+  else
+    call sf_chain_geometry(shockh,shockv,wallsxdxi,wallsydxi,wallszdxi,wallsxdzeta,wallsydzeta,wallszdzeta, &
+      wallnormalx,wallnormaly,wallnormalz,wallnormalxdxi,wallnormalydxi,wallnormalzdxi, &
+      wallnormalxdzeta,wallnormalydzeta,wallnormalzdzeta,heta,hetadxi,hetadeta,hetadzeta, &
+      modeltype,gcl_a,gcl_at,gcl_vol,gcl_vt,gcl_b,dr=gcl_dr)
+  endif
     jaco=1.d0/gcl_vol
     invjacodt=gcl_vt
     dxdxi=gcl_dr(:,:,:,1,1)
@@ -876,13 +1010,18 @@ end subroutine Singular_Calculate_Jaco_Implicit
 
 ! Conservative space/time metric primal; Cartesian component x is the volume potential.
 ! All discrete curls use the SAME tensor-product derivative as the flux centre.
-subroutine sf_gcl_geometry(x,y,z,wx,wy,wz,nx,ny,nz,overlap,a,at,volume,volumet,b,dr,need_dr)
+subroutine sf_gcl_geometry(x,y,z,wx,wy,wz,nx,ny,nz,overlap,a,at,volume,volumet,b,dr,need_dr,fixed_z)
  use SF_CFD_Global, only: modeltype
+ use MPI_Global,only:exchange_metric_x,exchange_metric_z_inputs,exchange_metric_outputs
  implicit none
  integer,intent(in)::nx,ny,nz,overlap
- logical,intent(in)::need_dr
+ ! fixed_z is a grid property shared by all ranks. Initial_Grid sets
+ ! WallNormalZ=0, so the z component of the grid velocity vanishes
+ ! for any shock motion. This says nothing about spanwise flow variation.
+ logical,intent(in)::need_dr,fixed_z
  ! Store the spatial dimensions first so that each scalar field is contiguous.
- ! at contains the three components for A_x and only the eta components for A_y,A_z.
+ ! at(1:3) is defined everywhere. Only the shock plane j=ny is defined
+ ! for the eta components at(4:5) on regular grids, including its corners.
  real(8),intent(in)::x(1-overlap:nx+overlap,ny,1-overlap:nz+overlap),y(1-overlap:nx+overlap,ny,1-overlap:nz+overlap), &
       & z(1-overlap:nx+overlap,ny,1-overlap:nz+overlap),wx(1-overlap:nx+overlap,ny,1-overlap:nz+overlap), &
       & wy(1-overlap:nx+overlap,ny,1-overlap:nz+overlap),wz(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
@@ -890,55 +1029,102 @@ subroutine sf_gcl_geometry(x,y,z,wx,wy,wz,nx,ny,nz,overlap,a,at,volume,volumet,b
       & 1-overlap:nz+overlap,5),volume(1-overlap:nx+overlap,ny,1-overlap:nz+overlap),volumet(1-overlap:nx+overlap,ny, &
       & 1-overlap:nz+overlap),b(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3),dr(1-overlap:nx+overlap,ny, &
       & 1-overlap:nz+overlap,3,3)
- real(8)::dwy(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3),dwz(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+ call sf_gcl_geometry_stage(x,y,z,wx,wy,wz,nx,ny,nz,overlap,a,at,volume,volumet,b,dr,need_dr,fixed_z,.false.)
+end subroutine sf_gcl_geometry
+
+subroutine sf_gcl_geometry_stage(x,y,z,wx,wy,wz,nx,ny,nz,overlap,a,at,volume,volumet,b,dr,need_dr,fixed_z,thin_rhs)
+ use SF_CFD_Global, only: modeltype
+ use MPI_Global,only:exchange_metric_surface,exchange_metric_x,exchange_metric_z_inputs,exchange_metric_outputs
+ implicit none
+ integer,intent(in)::nx,ny,nz,overlap
+ ! fixed_z is a grid property shared by all ranks. Initial_Grid sets
+ ! WallNormalZ=0, so the z component of the grid velocity vanishes
+ ! for any shock motion. This says nothing about spanwise flow variation.
+ logical,intent(in)::need_dr,fixed_z,thin_rhs
+ ! Store the spatial dimensions first so that each scalar field is contiguous.
+ ! at(1:3) is defined everywhere. Only the shock plane j=ny is defined
+ ! for the eta components at(4:5) on regular grids, including its corners.
+ real(8),intent(in)::x(1-overlap:nx+overlap,ny,1-overlap:nz+overlap),y(1-overlap:nx+overlap,ny,1-overlap:nz+overlap), &
+      & z(1-overlap:nx+overlap,ny,1-overlap:nz+overlap),wx(1-overlap:nx+overlap,ny,1-overlap:nz+overlap), &
+      & wy(1-overlap:nx+overlap,ny,1-overlap:nz+overlap),wz(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+ real(8),intent(out)::a(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3,3),at(1-overlap:nx+overlap,ny, &
+      & 1-overlap:nz+overlap,5),volume(1-overlap:nx+overlap,ny,1-overlap:nz+overlap),volumet(1-overlap:nx+overlap,ny, &
+      & 1-overlap:nz+overlap),b(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3),dr(1-overlap:nx+overlap,ny, &
+      & 1-overlap:nz+overlap,3,3)
+ real(8),allocatable::dwz(:,:,:,:)
  real(8)::pot(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3),tpot(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), &
-      & ct(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), da(1-overlap:nx+overlap,ny,1-overlap:nz+overlap), &
+      & da(1-overlap:nx+overlap,ny,1-overlap:nz+overlap), &
       & dt(1-overlap:nx+overlap,ny,1-overlap:nz+overlap), s(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
- integer::d,p0,coord_mode, pad_mode
- ! For regular extrusion the synchronized shock and wall data supply
-  ! x,y and grid-velocity halos. The curls publish A_x and its time
-  ! derivative, so the pointwise products below also have valid faces.
-  ! Keep the original exchange and pole parity for singular grids.
-  pad_mode=merge(3,2,modeltype==1)
-  ! Raw coordinates include a possible affine-periodic z component (regular model).
- ! With no publication the curl exchanges its own products. The x gradient
- ! is then unused and y,z derivatives are needed only on physical points.
- coord_mode=merge(1,3,need_dr)
+ integer::d,p0,coord_mode,pad_mode,j0
+ ! On regular grids the shock and wall halos already supply x, y and
+ ! grid velocities. Never wrap raw z, which may be affine-periodic.
+ pad_mode=merge(3,2,modeltype==1)
+ coord_mode=merge(1,3,need_dr.and.modeltype/=1)
+ j0=merge(ny,1,modeltype==1)
+ if(.not.fixed_z)allocate(dwz(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3))
  do d=1,3
-   if(need_dr)call sf_metric_grad(dr(:,:,:,1,d),x,d,1,1,nx,ny,nz,overlap)
+   if(need_dr)call sf_metric_grad(dr(:,:,:,1,d),x,d,1,coord_mode,nx,ny,nz,overlap)
    call sf_metric_grad(dr(:,:,:,2,d),y,d,1,coord_mode,nx,ny,nz,overlap)
    call sf_metric_grad(dr(:,:,:,3,d),z,d,1,coord_mode,nx,ny,nz,overlap)
-   if(d/=2)call sf_metric_grad(dwy(:,:,:,d),wy,d,1,pad_mode,nx,ny,nz,overlap)
-   call sf_metric_grad(dwz(:,:,:,d),wz,d,1,pad_mode,nx,ny,nz,overlap)
+   ! Two spatial curls share grad z. Publish each derivative once.
+   ! Without dr output only the transverse faces for y,z are needed.
+   if(modeltype==1)then
+     if(need_dr)then
+       call exchange_metric_outputs(dr(:,:,:,:,d))
+     else
+       if(d/=1)call exchange_metric_x(dr(:,:,:,2:3,d),2)
+       if(d/=3)call exchange_metric_z_inputs(dr(:,:,:,2:3,d))
+     endif
+   endif
+   if(.not.fixed_z)call sf_metric_grad(dwz(:,:,:,d),wz,d,1,pad_mode,nx,ny,nz,overlap)
  enddo
  ! A_x=curl(y grad z), A_y=-curl(x grad z), A_z=curl(x grad y).
  ! Avoid multiplying by unwrapped z itself, so regular periodic extrusion is valid.
  do d=1,3
    pot(:,:,:,d)=y*dr(:,:,:,3,d)
-   tpot(:,:,:,d)=wy*dr(:,:,:,3,d)+y*dwz(:,:,:,d)
+   if(fixed_z)then
+     tpot(:,:,:,d)=wy*dr(:,:,:,3,d)
+   else
+     tpot(:,:,:,d)=wy*dr(:,:,:,3,d)+y*dwz(:,:,:,d)
+   endif
  enddo
- call sf_metric_curl(pot,nx,ny,nz,overlap,a(:,:,:,:,1))
- call sf_metric_curl(tpot,nx,ny,nz,overlap,at(:,:,:,1:3))
+ call sf_metric_curl(pot,nx,ny,nz,overlap,a(:,:,:,:,1),.true.)
+ call sf_metric_curl(tpot,nx,ny,nz,overlap,at(:,:,:,1:3),fixed_z)
  ! T_t=wy grad z+y grad wz-grad(y wz); curl(T_t)=d A_x/dt exactly.
  ! The subtracted discrete gradient restores the correct continuum grid flux.
- s=y*wz
+ ! On the extrusion wy*grad z and x*wy*grad z already have their
+ ! transverse faces. Retain both curls and the discrete derivative of z.
+ if(.not.fixed_z)s=y*wz
  do d=1,3
-   call sf_metric_grad(da,s,d,1,pad_mode,nx,ny,nz,overlap)
-   pot(:,:,:,d)=x*(tpot(:,:,:,d)-da)
+   if(fixed_z)then
+     pot(:,:,:,d)=x*tpot(:,:,:,d)
+   else
+     call sf_metric_grad(da,s,d,1,pad_mode,nx,ny,nz,overlap)
+     pot(:,:,:,d)=x*(tpot(:,:,:,d)-da)
+   endif
  enddo
- call sf_metric_curl(pot,nx,ny,nz,overlap,ct)
+ call sf_metric_curl_stage(pot,nx,ny,nz,overlap,b,fixed_z,thin_rhs)
  do d=1,3
    pot(:,:,:,d)=-x*dr(:,:,:,3,d)
-   if(d/=2)tpot(:,:,:,d)=-wx*dr(:,:,:,3,d)-x*dwz(:,:,:,d)
+   if(d/=2)then
+     if(fixed_z)then
+       tpot(:,ny,:,d)=-wx(:,ny,:)*dr(:,ny,:,3,d)
+     else
+       tpot(:,j0:ny,:,d)=-wx(:,j0:ny,:)*dr(:,j0:ny,:,3,d)-x(:,j0:ny,:)*dwz(:,j0:ny,:,d)
+     endif
+   endif
  enddo
- call sf_metric_curl(pot,nx,ny,nz,overlap,a(:,:,:,:,2))
- call sf_metric_curl_eta(tpot,nx,ny,nz,overlap,at(:,:,:,4))
+ call sf_metric_curl_stage(pot,nx,ny,nz,overlap,a(:,:,:,:,2),.true.,thin_rhs)
+ call sf_metric_shock_eta(tpot,nx,ny,nz,overlap,at(:,:,:,4),fixed_z)
  do d=1,3
    pot(:,:,:,d)=x*dr(:,:,:,2,d)
-   if(d/=2)tpot(:,:,:,d)=wx*dr(:,:,:,2,d)+x*dwy(:,:,:,d)
+   if(d/=2)then
+     call sf_metric_shock_grad(da,wy,d,nx,ny,nz,overlap)
+     tpot(:,j0:ny,:,d)=wx(:,j0:ny,:)*dr(:,j0:ny,:,2,d)+x(:,j0:ny,:)*da(:,j0:ny,:)
+   endif
  enddo
- call sf_metric_curl(pot,nx,ny,nz,overlap,a(:,:,:,:,3))
- call sf_metric_curl_eta(tpot,nx,ny,nz,overlap,at(:,:,:,5))
+ call sf_metric_curl_stage(pot,nx,ny,nz,overlap,a(:,:,:,:,3),.true.,thin_rhs)
+ call sf_metric_shock_eta(tpot,nx,ny,nz,overlap,at(:,:,:,5),.false.)
  ! V=div(x A_x). Differentiate this exact DISCRETE definition in time.
  volume=0.d0;volumet=0.d0
  do d=1,3
@@ -948,59 +1134,141 @@ subroutine sf_gcl_geometry(x,y,z,wx,wy,wz,nx,ny,nz,overlap,a,at,volume,volumet,b
    call sf_metric_grad(da,s,d,p0,pad_mode,nx,ny,nz,overlap)
    s=wx*a(:,:,:,d,1)+x*at(:,:,:,d)
    call sf_metric_grad(dt,s,d,p0,pad_mode,nx,ny,nz,overlap)
-   volume=volume+da;volumet=volumet+dt
+   if(thin_rhs)then
+     volume(1:nx,:,1:nz)=volume(1:nx,:,1:nz)+da(1:nx,:,1:nz)
+     volumet(1:nx,:,1:nz)=volumet(1:nx,:,1:nz)+dt(1:nx,:,1:nz)
+   else
+     volume=volume+da;volumet=volumet+dt
+   endif
  enddo
+ ! A_x and its rate retain all halos for both discrete divergences.
+ ! In a regular RK RHS the remaining halo reads are confined to j=ny.
+ if(thin_rhs)then
+   call exchange_metric_surface(volume(:,ny,:))
+   call exchange_metric_surface(a(:,ny,:,2,2))
+   call exchange_metric_surface(a(:,ny,:,2,3))
+   do d=1,3
+     b(1:nx,:,1:nz,d)=-wx(1:nx,:,1:nz)*a(1:nx,:,1:nz,d,1) &
+                     -x(1:nx,:,1:nz)*at(1:nx,:,1:nz,d)+b(1:nx,:,1:nz,d)
+   enddo
+   return
+ endif
  ! Each summand has odd pole parity after differentiation. The same
  ! linear halo extension applies to the sum, including at physical ends.
  call sf_metric_finish(volume,-1,nx,ny,nz,overlap)
  call sf_metric_finish(volumet,-1,nx,ny,nz,overlap)
  do d=1,3
-   b(:,:,:,d)=-wx*a(:,:,:,d,1)-x*at(:,:,:,d)+ct(:,:,:,d)
+   b(:,:,:,d)=-wx*a(:,:,:,d,1)-x*at(:,:,:,d)+b(:,:,:,d)
  enddo
-end subroutine sf_gcl_geometry
+end subroutine sf_gcl_geometry_stage
 
 ! Curl inputs are disposable products. Exchange only the directions
 ! needed by the next stencil, without copying each product into a scratch field.
-subroutine sf_metric_curl(p,nx,ny,nz,overlap,c)
- use MPI_Global,only:exchange_boundary_z,exchange_metric_x,exchange_metric_z_inputs,npx,npx0
+subroutine sf_metric_curl(p,nx,ny,nz,overlap,c,inputs_ready)
+ use MPI_Global,only:exchange_metric_inputs,exchange_metric_outputs
  use SF_CFD_Global,only:modeltype
  implicit none
  integer,intent(in)::nx,ny,nz,overlap
  real(8),intent(inout)::p(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
  real(8),intent(out)::c(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+ logical,intent(in)::inputs_ready
+
+ call sf_metric_curl_stage(p,nx,ny,nz,overlap,c,inputs_ready,.false.)
+end subroutine sf_metric_curl
+
+subroutine sf_metric_curl_stage(p,nx,ny,nz,overlap,c,inputs_ready,physical_only)
+ use MPI_Global,only:exchange_metric_inputs,exchange_metric_outputs
+ use SF_CFD_Global,only:modeltype,Select_Scheme
+ use FD5_Order,only:centered_x_core,centered_y_core,centered_z_core
+ implicit none
+ integer,intent(in)::nx,ny,nz,overlap
+ real(8),intent(inout)::p(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+ real(8),intent(out)::c(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
  real(8),allocatable::b(:,:,:)
- integer::g,l
+ logical,intent(in)::inputs_ready,physical_only
+
+ logical :: separate
 
  ! The pole requires component-specific parity and a different exchange order.
  if(modeltype/=1)then
    call sf_metric_curl_pole(p,nx,ny,nz,overlap,c)
    return
  endif
- allocate(b(1-overlap:nx+overlap,ny,1-overlap:nz+overlap))
- call exchange_metric_x(p(:,:,:,2:3),2)
- call exchange_metric_z_inputs(p(:,:,:,1:2))
+ if(.not.inputs_ready)call exchange_metric_inputs(p)
 
- ! Write the first derivative directly to its output. Only interior
- ! differences are consumed before the joint x and full z publication.
+ ! Keep the temporary for low order and overlapping one-sided closures.
+ separate = Select_Scheme==1 .or. nx<6 .or. ny<6
+ if(separate)allocate(b(1-overlap:nx+overlap,ny,1-overlap:nz+overlap))
  call sf_grad_y(c(:,:,:,1),p(:,:,:,3),nx,ny,nz,overlap)
- call sf_grad_z(b,p(:,:,:,2),nx,ny,nz,overlap)
- c(1:nx,:,1:nz,1)=c(1:nx,:,1:nz,1)-b(1:nx,:,1:nz)
+ if(separate)then
+   call sf_grad_z(b,p(:,:,:,2),nx,ny,nz,overlap)
+   c(1:nx,:,1:nz,1)=c(1:nx,:,1:nz,1)-b(1:nx,:,1:nz)
+ else
+   call centered_z_core(c(:,:,:,1),p(:,:,:,2),ny,.true.)
+ endif
  call sf_grad_z(c(:,:,:,2),p(:,:,:,1),nx,ny,nz,overlap)
- call sf_grad_x(b,p(:,:,:,3),nx,ny,nz,overlap)
- c(1:nx,:,1:nz,2)=c(1:nx,:,1:nz,2)-b(1:nx,:,1:nz)
+ if(separate)then
+   call sf_grad_x(b,p(:,:,:,3),nx,ny,nz,overlap)
+   c(1:nx,:,1:nz,2)=c(1:nx,:,1:nz,2)-b(1:nx,:,1:nz)
+ else
+   call centered_x_core(c(:,:,:,2),p(:,:,:,3),ny,.true.)
+ endif
  call sf_grad_x(c(:,:,:,3),p(:,:,:,2),nx,ny,nz,overlap)
- call sf_grad_y(b,p(:,:,:,1),nx,ny,nz,overlap)
- c(1:nx,:,1:nz,3)=c(1:nx,:,1:nz,3)-b(1:nx,:,1:nz)
+ if(separate)then
+   call sf_grad_y(b,p(:,:,:,1),nx,ny,nz,overlap)
+   c(1:nx,:,1:nz,3)=c(1:nx,:,1:nz,3)-b(1:nx,:,1:nz)
+ else
+   call centered_y_core(c(:,:,:,3),p(:,:,:,1),.true.)
+ endif
+ if(.not.physical_only)call exchange_metric_outputs(c)
+end subroutine sf_metric_curl_stage
 
- call exchange_metric_x(c,3)
- do l=1,3
-   do g=1,overlap
-     if(npx==0)c(1-g,:,1:nz,l)=c(1,:,1:nz,l)
-     if(npx==npx0-1)c(nx+g,:,1:nz,l)=c(nx,:,1:nz,l)
-   enddo
-   call exchange_boundary_z(c(:,:,:,l))
- enddo
-end subroutine sf_metric_curl
+! The shock normal rate needs only tangential derivatives at j=ny.
+! Reuse the volume stencils (including the one-sided xi closures).
+subroutine sf_metric_shock_grad(df,f,d,nx,ny,nz,overlap)
+ use SF_CFD_Global,only:modeltype
+ implicit none
+ integer,intent(in)::d,nx,ny,nz,overlap
+ real(8),intent(in)::f(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+ real(8),intent(out)::df(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+ real(8)::plane(1-overlap:nx+overlap,1,1-overlap:nz+overlap),der(1-overlap:nx+overlap,1,1-overlap:nz+overlap)
+ if(modeltype/=1)then
+   call sf_metric_grad(df,f,d,1,2,nx,ny,nz,overlap)
+   return
+ endif
+ plane(:,1,:)=f(:,ny,:)
+ if(d==1)then
+   call sf_grad_x(der,plane,nx,1,nz,overlap)
+ else
+   call sf_grad_z(der,plane,nx,1,nz,overlap)
+ endif
+ df(:,ny,:)=der(:,1,:)
+end subroutine sf_metric_shock_grad
+
+subroutine sf_metric_shock_eta(p,nx,ny,nz,overlap,c,inputs_ready)
+ use MPI_Global,only:exchange_boundary_x_surface,exchange_boundary_z_surface,exchange_metric_surface
+ use SF_CFD_Global,only:modeltype
+ implicit none
+ logical,intent(in)::inputs_ready
+ integer,intent(in)::nx,ny,nz,overlap
+ real(8),intent(inout)::p(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+ real(8),intent(out)::c(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+ real(8)::plane(1-overlap:nx+overlap,1,1-overlap:nz+overlap),dx(1-overlap:nx+overlap,1,1-overlap:nz+overlap), &
+          dz(1-overlap:nx+overlap,1,1-overlap:nz+overlap)
+ if(modeltype/=1)then
+   call sf_metric_curl_eta(p,nx,ny,nz,overlap,c)
+   return
+ endif
+ plane(:,1,:)=p(:,ny,:,1)
+ if(.not.inputs_ready)call exchange_boundary_z_surface(plane)
+ call sf_grad_z(dz,plane,nx,1,nz,overlap)
+ plane(:,1,:)=p(:,ny,:,3)
+ if(.not.inputs_ready)call exchange_boundary_x_surface(plane)
+ call sf_grad_x(dx,plane,nx,1,nz,overlap)
+ dz=dz-dx
+ call exchange_metric_surface(dz)
+ c(:,ny,:)=dz(:,1,:)
+end subroutine sf_metric_shock_eta
 
 subroutine sf_metric_curl_pole(p,nx,ny,nz,overlap,c)
  use MPI_Global,only:exchange_boundary_z

@@ -23,19 +23,34 @@ Module FD1st_order
   end subroutine
 
   subroutine zero_scalar_halo(f)
-    real(rk),intent(out)::f(1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap)
+    ! The same centered stencils also operate on a single shock plane.
+    integer :: j,k,g
+    real(rk),contiguous,intent(out)::f(1-overlap:,:,1-overlap:)
     f(:,:,:0)=0.0_rk
     f(:,:,nz_local+1:)=0.0_rk
-    f(:0,:,1:nz_local)=0.0_rk
-    f(nx_local+1:,:,1:nz_local)=0.0_rk
+    do k=1,nz_local
+      do j=1,size(f,2)
+        do g=1,overlap
+          f(1-g,j,k)=0.0_rk
+          f(nx_local+g,j,k)=0.0_rk
+        enddo
+      enddo
+    enddo
   end subroutine
 
   subroutine zero_vector_halo(f)
+    integer :: j,k,g
     real(rk),intent(out)::f(NumVar,1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap)
     f(:,:,:,:0)=0.0_rk
     f(:,:,:,nz_local+1:)=0.0_rk
-    f(:,:0,:,1:nz_local)=0.0_rk
-    f(:,nx_local+1:,:,1:nz_local)=0.0_rk
+    do k=1,nz_local
+      do j=1,Ny
+        do g=1,overlap
+          f(:,1-g,j,k)=0.0_rk
+          f(:,nx_local+g,j,k)=0.0_rk
+        enddo
+      enddo
+    enddo
   end subroutine
 
   ! This subroutine calculate the 1st order derivative xi of the variables  
@@ -181,13 +196,21 @@ Module FD1st_order
     implicit none
     real( kind = rk ), intent(in):: f(1-overLAP:nx_local+overLAP,1:Ny,1-overLAP:nz_local+overLAP)
     real( kind = rk ), intent(out)::df(1-overLAP:nx_local+overLAP,1:Ny,1-overLAP:nz_local+overLAP)
+     call Cal_Deri_Dxi_2nd_ce_rows(df,f,Ny)
+  end subroutine Cal_Deri_Dxi_2nd_ce
+
+  subroutine Cal_Deri_Dxi_2nd_ce_rows(df,f,nrows)
+    implicit none
+     integer(ik), intent(in)::nrows
+    real( kind = rk ), intent(in):: f(1-overLAP:nx_local+overLAP,1:nrows,1-overLAP:nz_local+overLAP)
+    real( kind = rk ), intent(out)::df(1-overLAP:nx_local+overLAP,1:nrows,1-overLAP:nz_local+overLAP)
 
     integer( kind = ik ):: ic,jc,kc
 
     call zero_derivative_halo(df)
     ! Here, we direct calculate the 1st order derivative of the variables
     DO kc = 1, nz_local
-      DO jc = 1, Ny
+      DO jc = 1, nrows
         DO ic = merge(2,1,ModelType==1 .and. npx==0), nx_local-merge(1,0,npx==npx0-1)
             df(ic,jc,kc) = 0.5_rk*(f(ic+1,jc,kc) - f(ic-1,jc,kc))
         ENDDO
@@ -199,7 +222,7 @@ Module FD1st_order
     if( npx == 0 ) then
       ic = 1
       do kc = 1, nz_local
-        do jc = 1, Ny
+        do jc = 1, nrows
             df(ic,jc,kc) = f(ic+1,jc,kc) - f(ic,jc,kc)
         ENDDO
       ENDDO
@@ -210,13 +233,13 @@ Module FD1st_order
     if( npx == npx0 - 1 ) then
       ic = nx_local
       do kc = 1, nz_local
-        do jc = 1, Ny
+        do jc = 1, nrows
             df(ic,jc,kc) = f(ic,jc,kc) - f(ic-1,jc,kc)
         ENDDO
       ENDDO      
     endif
 
-  end subroutine Cal_Deri_Dxi_2nd_ce
+  end subroutine Cal_Deri_Dxi_2nd_ce_rows
 
   ! This subroutine calculate the 1st order derivative eta of the variables
   subroutine Cal_Deri_Deta_1st_up_numvar(df,f)
@@ -435,19 +458,27 @@ Module FD1st_order
     implicit none
     real( kind = rk ), intent(in):: f(1-overLAP:nx_local+overLAP,1:Ny,1-overLAP:nz_local+overLAP)
     real( kind = rk ), intent(out)::df(1-overLAP:nx_local+overLAP,1:Ny,1-overLAP:nz_local+overLAP)
+     call Cal_Deri_Dzeta_2nd_ce_per_rows(df,f,Ny)
+  end subroutine Cal_Deri_Dzeta_2nd_ce_per
+
+  subroutine Cal_Deri_Dzeta_2nd_ce_per_rows(df,f,nrows)
+    implicit none
+     integer(ik), intent(in)::nrows
+    real( kind = rk ), intent(in):: f(1-overLAP:nx_local+overLAP,1:nrows,1-overLAP:nz_local+overLAP)
+    real( kind = rk ), intent(out)::df(1-overLAP:nx_local+overLAP,1:nrows,1-overLAP:nz_local+overLAP)
 
     integer( kind = ik ):: ic,jc,kc
 
     call zero_derivative_halo(df)
     ! Here, we direct calculate the 1st order derivative of the variables
     DO kc = 1, nz_local
-      DO jc = 1, Ny
+      DO jc = 1, nrows
         DO ic = 1, nx_local
             df(ic,jc,kc) = 0.5_rk*(f(ic,jc,kc+1) - f(ic,jc,kc-1))
         ENDDO
       ENDDO
     ENDDO    
 
-  end subroutine Cal_Deri_Dzeta_2nd_ce_per
+  end subroutine Cal_Deri_Dzeta_2nd_ce_per_rows
 
 END Module FD1st_order

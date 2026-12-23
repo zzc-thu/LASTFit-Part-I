@@ -6,6 +6,9 @@ MODULE MPI_GLOBAL
   implicit none
   ! Whether Parallel or Series
   logical :: If_parallel
+  logical :: use_gcl=.true.
+  ! 0: reference, 1: trim RK stage halos, 2: also overlap split fluxes.
+  integer :: rk_x_mode=0
   ! Define the MPI Communicator
   INTEGER( kind = ik ):: MyId           ! My process ID           
   INTEGER( kind = ik ):: NumProcess     ! Number of processes
@@ -29,6 +32,13 @@ MODULE MPI_GLOBAL
     integer :: n, peer(2), first(2), layers(2)
   end type
   type(pole_side),save :: pole_send,pole_recv
+  ! Three contiguous z slabs, separated by one padded scalar field each.
+  integer,private,save :: metric_z3=MPI_DATATYPE_NULL
+  ! With two periodic blocks both faces go to the same peer.
+  integer,private,parameter :: z_in=1,z_out=2,z_scalar=3,z_plane_in=4,z_plane_out=5
+  integer,private,parameter :: z_face=6,z_vec_face=7,z_vec_full=8,z_vec_plane=9,z_rate=10
+  integer,private,save :: z_send(z_rate)=MPI_DATATYPE_NULL,z_recv(z_rate)=MPI_DATATYPE_NULL
+  private :: make_z_pair
 
   ! Define some MPI arrays
   ! I_offset is the start grid point of the npx process
@@ -61,8 +71,8 @@ MODULE MPI_GLOBAL
   REAL( kind = rk ),ALLOCATABLE:: Temp_Send1_3D_xi_interp(:),Temp_Send2_3D_xi_interp(:)
   REAL( kind = rk ),ALLOCATABLE:: Temp_Recv1_3D_xi_interp(:),Temp_Recv2_3D_xi_interp(:)
   ! allocate some arrays for data transfer in 3D along xi and zeta directions with NumVar 
-  REAL( kind = rk ),ALLOCATABLE:: Temp_Send1_3D_xi_numvar(:),Temp_Send2_3D_xi_numvar(:)
-  REAL( kind = rk ),ALLOCATABLE:: Temp_Recv1_3D_xi_numvar(:),Temp_Recv2_3D_xi_numvar(:)
+  REAL( kind = rk ),ALLOCATABLE,ASYNCHRONOUS:: Temp_Send1_3D_xi_numvar(:),Temp_Send2_3D_xi_numvar(:)
+  REAL( kind = rk ),ALLOCATABLE,ASYNCHRONOUS:: Temp_Recv1_3D_xi_numvar(:),Temp_Recv2_3D_xi_numvar(:)
   REAL( kind = rk ),ALLOCATABLE:: Temp_Send1_3D_zeta_numvar(:),Temp_Send2_3D_zeta_numvar(:)
   REAL( kind = rk ),ALLOCATABLE:: Temp_Recv1_3D_zeta_numvar(:),Temp_Recv2_3D_zeta_numvar(:)
 
@@ -104,6 +114,35 @@ SUBROUTINE Parallel_Initilize
    write(*,"(A)")"|===================================================================================================|"
   endif
 
+  ! One choice for all ranks, including jobs with different local environments.
+  block
+    character(16) :: value
+    integer :: stat
+    if(MyId==0)then
+      call get_environment_variable('LASTFIT_GCL',value,status=stat)
+      if(stat==1)value='1'
+      if((stat/=0.and.stat/=1).or.(value/='0'.and.value/='1'))then
+        write(*,*)'Invalid LASTFIT_GCL. Use 1 (discrete GCL) or 0 (chain rule).'
+        call MPI_Abort(MPI_COMM_WORLD,89,ierr)
+      endif
+      use_gcl=value=='1'
+      if(use_gcl)then
+        write(*,'(a)')'LASTFIT_GCL=1 (discrete GCL metrics)'
+      else
+        write(*,'(a)')'LASTFIT_GCL=0 (chain-rule metrics)'
+      endif
+      call get_environment_variable('LASTFIT_RK_X',value,status=stat)
+      if(stat==1)value='0'
+      if((stat/=0.and.stat/=1).or.(value/='0'.and.value/='1'.and.value/='2'))then
+        write(*,*)'Invalid LASTFIT_RK_X. Use 0 (reference), 1 (trim), 2 (trim and overlap).'
+        call MPI_Abort(MPI_COMM_WORLD,90,ierr)
+      endif
+      read(value,*)rk_x_mode
+      if(rk_x_mode/=0)write(*,'(a,i1)')'LASTFIT_RK_X=',rk_x_mode
+    endif
+    call MPI_Bcast(rk_x_mode,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+    call MPI_Bcast(use_gcl,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
+  end block
 END SUBROUTINE Parallel_Initilize
 
 ! This subroutine is used to finalize the MPI environment
@@ -111,6 +150,7 @@ END SUBROUTINE Parallel_Initilize
 SUBROUTINE Parallel_Finalize
    use mpi
    IMPLICIT NONE
+   integer :: i
     
     DEALLOCATE(Temp_Send1_2D_xi,Temp_Send2_2D_xi)
     DEALLOCATE(Temp_Recv1_2D_xi,Temp_Recv2_2D_xi)
@@ -144,6 +184,11 @@ SUBROUTINE Parallel_Finalize
     DEALLOCATE(Temp_Recv1_3D_zeta_numvar)
     DEALLOCATE(Temp_Recv2_3D_zeta_numvar)
     
+   if(metric_z3/=MPI_DATATYPE_NULL)call MPI_Type_free(metric_z3,ierr)
+   do i=1,size(z_send)
+     if(z_send(i)/=MPI_DATATYPE_NULL)call MPI_Type_free(z_send(i),ierr)
+     if(z_recv(i)/=MPI_DATATYPE_NULL)call MPI_Type_free(z_recv(i),ierr)
+   enddo
    CALL MPI_FINALIZE(ierr)
 
 END SUBROUTINE Parallel_Finalize
@@ -151,7 +196,7 @@ END SUBROUTINE Parallel_Finalize
 ! This subroutine is used to allocate the MPI transfer arrays
 SUBROUTINE Parallel_Allocate
   USE SF_Constant,  Only: overLAP,NumVar
-  USE SF_CFD_Global,Only: Ny,nx_local,nz_local
+  USE SF_CFD_Global,Only: Ny,nx_local,nz_local,ModelType
   implicit none
 
     ALLOCATE(Temp_Send1_2D_xi(overLAP * nz_local),Temp_Send2_2D_xi(overLAP * nz_local))
@@ -219,8 +264,55 @@ SUBROUTINE Parallel_Allocate
     Temp_Recv1_3D_zeta_numvar = 0.d0;
     Temp_Recv2_3D_zeta_numvar = 0.d0;
 
-
+    if(npz0==2.and.ModelType==1)then
+      call make_z_pair(z_in,2,Ny,0)
+      call make_z_pair(z_out,3,Ny,overlap)
+      call make_z_pair(z_scalar,1,Ny,overlap)
+      call make_z_pair(z_plane_in,1,1,0)
+      call make_z_pair(z_plane_out,1,1,overlap)
+      call make_z_pair(z_face,1,Ny,0)
+      call make_z_pair(z_vec_face,1,Ny,0,values=NumVar)
+      call make_z_pair(z_vec_full,1,Ny,overlap,values=NumVar)
+      call make_z_pair(z_vec_plane,1,1,0,values=NumVar)
+      call make_z_pair(z_rate,1,Ny,0,depth=1)
+    else if(npz0>1)then
+      call MPI_Type_vector(3,overlap*Ny*(nx_local+2*overlap), &
+           (nz_local+2*overlap)*Ny*(nx_local+2*overlap),MPI_DOUBLE_PRECISION,metric_z3,ierr)
+      call MPI_Type_commit(metric_z3,ierr)
+    endif
 END SUBROUTINE Parallel_Allocate
+
+! Each component sends its low then high slabs. Receive into the opposite
+! ghosts in that order. Uneven blocks have different local byte strides.
+! A short block can repeat send rows, but the receive slabs are disjoint.
+! nfield counts separate scalar arrays. values counts interleaved
+! values at a point. The DPLUR rate exchange needs only one layer.
+subroutine make_z_pair(slot,nfield,rows,pad,values,depth)
+  use SF_CFD_Global,only:nx_local,nz_local
+  implicit none
+  integer,intent(in)::slot,nfield,rows,pad
+  integer,intent(in),optional::values,depth
+  integer::face,l,bytes,blocks(2*nfield),width,layers
+  integer(MPI_ADDRESS_KIND)::step,base,src(2*nfield),dst(2*nfield)
+  call MPI_Type_size(MPI_DOUBLE_PRECISION,bytes,ierr)
+  width=1
+  if(present(values))width=values
+  layers=overlap
+  if(present(depth))layers=depth
+  step=int(bytes,MPI_ADDRESS_KIND)*(nx_local+2*overlap)*rows*width
+  call MPI_Type_vector(layers*rows,(nx_local+2*pad)*width,(nx_local+2*overlap)*width,MPI_DOUBLE_PRECISION,face,ierr)
+  blocks=1
+  do l=1,nfield
+    base=(l-1)*step*(nz_local+2*overlap)
+    src(2*l-1:2*l)=[base,base+step*(nz_local-layers)]
+    dst(2*l-1:2*l)=[base+step*(nz_local+layers),base]
+  enddo
+  call MPI_Type_create_hindexed(2*nfield,blocks,src,face,z_send(slot),ierr)
+  call MPI_Type_create_hindexed(2*nfield,blocks,dst,face,z_recv(slot),ierr)
+  call MPI_Type_free(face,ierr)
+  call MPI_Type_commit(z_send(slot),ierr)
+  call MPI_Type_commit(z_recv(slot),ierr)
+end subroutine make_z_pair
 
 ! Auto selection is opt-in. The x ends are physical, z is periodic.
 ! Rank candidates by total exchanged rows, charging half the additional
@@ -457,6 +549,11 @@ subroutine exchange_metric_z_inputs(f)
     enddo
     return
   endif
+  if(z_send(z_in)/=MPI_DATATYPE_NULL)then
+    call MPI_Sendrecv(f(1,1,1,1),1,z_send(z_in),ID_ZM1,9003, &
+         f(1,1,1-overlap,1),1,z_recv(z_in),ID_ZP1,9003,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
+    return
+  endif
   associate(sl=>Temp_Send1_3D_zeta_numvar,sh=>Temp_Send2_3D_zeta_numvar, &
             rl=>Temp_Recv1_3D_zeta_numvar,rh=>Temp_Recv2_3D_zeta_numvar)
     do l=1,2
@@ -481,6 +578,80 @@ subroutine exchange_metric_z_inputs(f)
   end associate
 end subroutine exchange_metric_z_inputs
 
+! The curl differentiates p(2:3) in xi and p(1:2) in zeta.
+subroutine exchange_metric_inputs(p)
+  use SF_CFD_Global,only:nx_local,Ny,nz_local
+  implicit none
+  real(rk),intent(inout)::p(1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap,3)
+  call exchange_metric_x(p(:,:,:,2:3),2)
+  call exchange_metric_z_inputs(p(:,:,:,1:2))
+end subroutine exchange_metric_inputs
+
+! Regular metrics need corners as well as faces. Finish xi first and
+! send all three full z slabs together, including the extended end rows.
+subroutine exchange_metric_outputs(f)
+  use SF_CFD_Global,only:nx_local,Ny,nz_local
+  implicit none
+  real(rk),intent(inout)::f(1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap,3)
+  integer(ik)::g
+  call exchange_metric_x(f,3)
+  do g=1,overlap
+    if(npx==0)f(1-g,:,1:nz_local,:)=f(1,:,1:nz_local,:)
+    if(npx==npx0-1)f(nx_local+g,:,1:nz_local,:)=f(nx_local,:,1:nz_local,:)
+  enddo
+  if(npz0==1)then
+    f(:,:,1-overlap:0,:)=f(:,:,nz_local-overlap+1:nz_local,:)
+    f(:,:,nz_local+1:nz_local+overlap,:)=f(:,:,1:overlap,:)
+    return
+  endif
+  if(z_send(z_out)/=MPI_DATATYPE_NULL)then
+    call MPI_Sendrecv(f(1-overlap,1,1,1),1,z_send(z_out),ID_ZM1,9003, &
+         f(1-overlap,1,1-overlap,1),1,z_recv(z_out),ID_ZP1,9003,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
+    return
+  endif
+  call MPI_Sendrecv(f(1-overlap,1,1,1),1,metric_z3,ID_ZM1,9003, &
+       f(1-overlap,1,nz_local+1,1),1,metric_z3,ID_ZP1,9003,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
+  call MPI_Sendrecv(f(1-overlap,1,nz_local-overlap+1,1),1,metric_z3,ID_ZP1,8003, &
+       f(1-overlap,1,1-overlap,1),1,metric_z3,ID_ZM1,8003,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
+end subroutine exchange_metric_outputs
+
+! The shock normal rate is read on the entire padded surface. Unlike a
+! surface stencil input, its output must forward the xi ghosts in z.
+subroutine exchange_metric_surface(f)
+  use SF_CFD_Global,only:nx_local,nz_local
+  implicit none
+  real(rk),intent(inout)::f(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
+  integer(ik)::g
+  call exchange_boundary_x_surface(f)
+  do g=1,overlap
+    if(npx==0)f(1-g,1:nz_local)=f(1,1:nz_local)
+    if(npx==npx0-1)f(nx_local+g,1:nz_local)=f(nx_local,1:nz_local)
+  enddo
+  call exchange_surface_z_full(f)
+end subroutine exchange_metric_surface
+
+subroutine exchange_surface_z_full(f)
+  use SF_CFD_Global,only:nx_local,nz_local
+  implicit none
+  real(rk),intent(inout)::f(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
+  integer(ik)::n
+  if(npz0==1)then
+    f(:,1-overlap:0)=f(:,nz_local-overlap+1:nz_local)
+    f(:,nz_local+1:nz_local+overlap)=f(:,1:overlap)
+    return
+  endif
+  if(z_send(z_plane_out)/=MPI_DATATYPE_NULL)then
+    call MPI_Sendrecv(f(1-overlap,1),1,z_send(z_plane_out),ID_ZM1,9003, &
+         f(1-overlap,1-overlap),1,z_recv(z_plane_out),ID_ZP1,9003,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
+    return
+  endif
+  n=overlap*(nx_local+2*overlap)
+  call MPI_Sendrecv(f(1-overlap,1),n,MPI_DOUBLE_PRECISION,ID_ZM1,9003, &
+       f(1-overlap,nz_local+1),n,MPI_DOUBLE_PRECISION,ID_ZP1,9003,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
+  call MPI_Sendrecv(f(1-overlap,nz_local-overlap+1),n,MPI_DOUBLE_PRECISION,ID_ZP1,8003, &
+       f(1-overlap,1-overlap),n,MPI_DOUBLE_PRECISION,ID_ZM1,8003,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
+end subroutine exchange_surface_z_full
+
 subroutine exchange_dplur_rates(xrate,zrate)
   use SF_CFD_Global, only:nx_local,ny,nz_local
   implicit none
@@ -504,6 +675,11 @@ subroutine exchange_dplur_rates(xrate,zrate)
   if(npz0==1)then
     zrate(1:nx_local,:,0)=zrate(1:nx_local,:,nz_local)
     zrate(1:nx_local,:,nz_local+1)=zrate(1:nx_local,:,1)
+    return
+  endif
+  if(z_send(z_rate)/=MPI_DATATYPE_NULL)then
+    call MPI_Sendrecv(zrate(1,1,1),1,z_send(z_rate),ID_ZM1,9003, &
+         zrate(1,1,0),1,z_recv(z_rate),ID_ZP1,9003,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
     return
   endif
   do j=1,ny
@@ -709,6 +885,11 @@ SUBROUTINE exchange_boundary_z_surface_numvar(f)
     f(:,1:nx_local,nz_local+1:nz_local+overlap)=f(:,1:nx_local,1:overlap)
     return
   endif
+  if(z_send(z_vec_plane)/=MPI_DATATYPE_NULL)then
+    call MPI_Sendrecv(f(1,1,1),1,z_send(z_vec_plane),ID_ZM1,9003, &
+         f(1,1,1-overlap),1,z_recv(z_vec_plane),ID_ZP1,9003,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
+    return
+  endif
   ! Here we perform the data transfer along K direction only
   do kc = 1,overLAP
       do ic = 1,nx_local
@@ -756,7 +937,12 @@ SUBROUTINE Parallel_Exchange_Surface(f)
   implicit none
   real( kind = rk )::f(1-overLap:nx_local+overLap,1-overLap:nz_local+overLap)
     call exchange_boundary_x_surface(f)
-    call exchange_boundary_z_surface(f)
+    if(use_gcl)then
+      call exchange_boundary_z_surface(f)
+    else
+      ! Local chain-rule metrics also need the two-dimensional halo corners.
+      call exchange_surface_z_full(f)
+    endif
 
 END SUBROUTINE Parallel_Exchange_Surface
 
@@ -810,6 +996,11 @@ SUBROUTINE exchange_boundary_z_surface(f)
   if(npz0==1)then
     f(1:nx_local,1-overLap:0)=f(1:nx_local,nz_local-overLap+1:nz_local)
     f(1:nx_local,nz_local+1:nz_local+overLap)=f(1:nx_local,1:overLap)
+    return
+  endif
+  if(z_send(z_plane_in)/=MPI_DATATYPE_NULL)then
+    call MPI_Sendrecv(f(1,1),1,z_send(z_plane_in),ID_ZM1,9003, &
+         f(1,1-overlap),1,z_recv(z_plane_in),ID_ZP1,9003,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
     return
   endif
   ! Here we perform the data transfer along K direction only
@@ -910,7 +1101,7 @@ subroutine exchange_boundary_z(f,faces_only)
    integer:: temp_Int
   
     logical,optional,intent(in)::faces_only
-    integer::pad
+    integer::pad,slot
 
     ! A pure z derivative never reads radial ghost columns.
     ! Full halo updates still forward corners after the x exchange.
@@ -922,6 +1113,12 @@ subroutine exchange_boundary_z(f,faces_only)
         f(1-pad:nx_local+pad,:,1-overlap:0)=f(1-pad:nx_local+pad,:,nz_local-overlap+1:nz_local)
         f(1-pad:nx_local+pad,:,nz_local+1:nz_local+overlap)=f(1-pad:nx_local+pad,:,1:overlap)
         return
+    endif
+    if(z_send(z_face)/=MPI_DATATYPE_NULL)then
+      slot=merge(z_face,z_scalar,pad==0)
+      call MPI_Sendrecv(f(1-pad,1,1),1,z_send(slot),ID_ZM1,9003, &
+           f(1-pad,1,1-overlap),1,z_recv(slot),ID_ZP1,9003,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
+      return
     endif
     ! Entire z slabs (with corners) are contiguous in Fortran order.
     ! Keep the packed path below for faces that omit x ghost columns.
@@ -1052,11 +1249,24 @@ subroutine exchange_boundary_x_numvar(f)
   use SF_CFD_Global,     only:nx_local,Ny,nz_local
   implicit none
   real(kind=rk):: f(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
+  if(npx0==1)return
+  call begin_x_numvar(f)
+  call finish_x_numvar(f)
+end subroutine exchange_boundary_x_numvar
+
+! Shared packed buffers: finish before another xi vector exchange.
+subroutine begin_x_numvar(f,req)
+  use SF_Constant,       only:NumVar
+  use SF_CFD_Global,     only:nx_local,Ny,nz_local
+  implicit none
+  real(kind=rk):: f(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
+  integer,optional,intent(out)::req(4)
   integer:: ic,jc,kc,iVar,k1
   integer:: NumInt_MPI
 
   ! Here we perform the data transfer along I direction only
-    if(npx0==1)return
+  if(present(req))req=MPI_REQUEST_NULL
+  if(npx0==1)return
   if(ID_XM1/=MPI_PROC_NULL)then
     do kc=1,nz_local
       do jc=1,ny
@@ -1083,9 +1293,27 @@ subroutine exchange_boundary_x_numvar(f)
   ! Here we count the total number of data used in MPI_SendRecv 
   NumInt_MPI = overLAP*Ny*nz_local*NumVar
 
+  if(present(req))then
+    call MPI_Irecv(Temp_Recv1_3D_xi_numvar,NumInt_MPI,MPI_DOUBLE_PRECISION,ID_XM1,8001,MPI_COMM_WORLD,req(1),ierr)
+    call MPI_Irecv(Temp_Recv2_3D_xi_numvar,NumInt_MPI,MPI_DOUBLE_PRECISION,ID_XP1,9001,MPI_COMM_WORLD,req(2),ierr)
+    call MPI_Isend(Temp_Send1_3D_xi_numvar,NumInt_MPI,MPI_DOUBLE_PRECISION,ID_XM1,9001,MPI_COMM_WORLD,req(3),ierr)
+    call MPI_Isend(Temp_Send2_3D_xi_numvar,NumInt_MPI,MPI_DOUBLE_PRECISION,ID_XP1,8001,MPI_COMM_WORLD,req(4),ierr)
+    return
+  endif
   call exchange_faces(ID_XM1,ID_XP1,NumInt_MPI, &
        Temp_Send1_3D_xi_numvar,Temp_Send2_3D_xi_numvar,Temp_Recv1_3D_xi_numvar,Temp_Recv2_3D_xi_numvar)
   
+end subroutine begin_x_numvar
+
+subroutine finish_x_numvar(f,req)
+  use SF_Constant,       only:NumVar
+  use SF_CFD_Global,     only:nx_local,Ny,nz_local
+  implicit none
+  real(kind=rk):: f(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
+  integer,optional,intent(inout)::req(4)
+  integer:: ic,jc,kc,iVar,k1
+  if(npx0==1)return
+  if(present(req))call MPI_Waitall(4,req,MPI_STATUSES_IGNORE,ierr)
     if( ID_XM1 .NE. MPI_PROC_NULL) then
       do kc = 1, nz_local
         do jc = 1, Ny
@@ -1112,7 +1340,7 @@ subroutine exchange_boundary_x_numvar(f)
       enddo
     endif
 
-end subroutine exchange_boundary_x_numvar
+end subroutine finish_x_numvar
 
 subroutine exchange_boundary_z_numvar(f,faces_only)
   use SF_Constant,       only:NumVar
@@ -1124,7 +1352,7 @@ subroutine exchange_boundary_z_numvar(f,faces_only)
   integer:: NumInt_MPI
 
     logical,optional,intent(in)::faces_only
-    integer::pad
+    integer::pad,slot
 
     ! A pure z derivative never reads radial ghost columns.
     ! Full halo updates still forward corners after the x exchange.
@@ -1136,6 +1364,12 @@ subroutine exchange_boundary_z_numvar(f,faces_only)
         f(:,1-pad:nx_local+pad,:,1-overlap:0)=f(:,1-pad:nx_local+pad,:,nz_local-overlap+1:nz_local)
         f(:,1-pad:nx_local+pad,:,nz_local+1:nz_local+overlap)=f(:,1-pad:nx_local+pad,:,1:overlap)
         return
+    endif
+    if(z_send(z_vec_face)/=MPI_DATATYPE_NULL)then
+      slot=merge(z_vec_face,z_vec_full,pad==0)
+      call MPI_Sendrecv(f(1,1-pad,1,1),1,z_send(slot),ID_ZM1,9003, &
+           f(1,1-pad,1,1-overlap),1,z_recv(slot),ID_ZP1,9003,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
+      return
     endif
     ! Entire z slabs (with corners) are contiguous in Fortran order.
     ! Keep the packed path below for faces that omit x ghost columns.
