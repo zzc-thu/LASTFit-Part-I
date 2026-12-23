@@ -18,7 +18,9 @@ The monitor refreshes every 10 seconds. It shows live elapsed time, step, T10 an
 
 - Default all runs 83 tests in 42 Slurm jobs. RK4 has 44 runs and GMRES has 39. For a shorter first pass use bash C20_2M_once.sh first to run the 65 distinct configurations in 34 jobs. Running all afterwards adds the 18 remaining repetitions in 8 jobs. Completed and queued groups with submission receipts are skipped. Use bash C20_2M_once.sh retry GROUP for an inactive failed group. Retrying a group repeats all its steps and preserves its old attempt directory.
 - Both 1×1 baselines use one active physical core on one exclusive node. They are submitted first, independently. Each node count uses an afterany chain, with the GMRES reference in its own allocation. Independent chains can overlap. All standard jobs use q_intel_share. Default submissions leave every other job alone.
-- Optional resources and check modes use Slurm test-only requests. The start mode selects 1 and 2 nodes. Individual modes n1, n2, n4 and n8 select one node count. Use usage for accounting and plan for group details.
+- Each standard job reserves all 64 physical cores per node with the partition's default memory per CPU. On q_intel_share, adding --mem=0 to sbatch passed a dry run but failed at submission. The srun steps keep --mem=0 within the granted allocation and launch only the planned ranks.
+- The launcher stops on the first rejected submission and saves the scheduler error in results/submit.log. Check squeue and results/submitted.tsv before resuming with the same command. The monitor starts automatically after successful submission. Keep using the original launcher and directory for an active run.
+- Optional resources and check modes use Slurm test-only requests. They give estimates and do not enqueue jobs. The start mode selects 1 and 2 nodes. Individual modes n1, n2, n4 and n8 select one node count. Use usage for accounting and plan for group details.
 - Run the commands below inside Cylinder20_2M when using run.sh directly.
 
 ## Optional HF50 priority mode

@@ -19,8 +19,8 @@ for nodes in 1 2 4 8; do
   echo "--- $part  nodes=$nodes  time=$t ---"
   sbatch --test-only -p "$part" -N "$nodes" -n "$((64*nodes))" \
     --ntasks-per-node=64 --cpus-per-task=1 --hint=nomultithread \
-    --exclusive --mem=0 -t "$t" --wrap='true' 2>&1 || rc=1
+    --exclusive -t "$t" --wrap='true' 2>&1 || rc=1
 done
 echo '1 rank per node estimated GiB: RK4 125.4, GMRES 207.3. One-node 64-rank GMRES deferred.'
-echo 'Idle counts fluctuate. Test-only does not guarantee queue priority or memory fit.'
+echo 'Idle counts fluctuate. A dry run cannot guarantee acceptance, queue priority or memory fit.'
 exit "$rc"

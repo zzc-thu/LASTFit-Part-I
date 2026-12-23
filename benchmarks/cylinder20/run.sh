@@ -134,22 +134,28 @@ while read -r g nodes n mapping list phase; do
   fi
   found=1
   part=q_intel_share
-  mem=0
   if [[ $phase == highmem ]]; then
     part=${HIGHMEM_PARTITION:?Specify a compatible two-socket 64-core Intel 8358 partition}
-    mem=${HIGHMEM_REQUEST:-320G}
   fi
-  opts=(-J "C2_$g" -p "$part" --mem="$mem" -N "$nodes" -n "$((nodes*64))" --ntasks-per-node=64
+  opts=(-J "C2_$g" -p "$part" -N "$nodes" -n "$((nodes*64))" --ntasks-per-node=64
         --chdir="$root" --output="$out/$g-%j.log")
+  # q_intel_share accepts its per-CPU memory default for full-node jobs.
+  # Requesting all installed memory here passed --test-only but failed on submission.
+  if [[ $phase == highmem ]]; then opts+=(--mem="${HIGHMEM_REQUEST:-320G}"); fi
   wall=${JOB_TIME:-}
   if [[ $g == ref_* ]]; then wall=${REF_TIME:-$wall}; fi
   if [[ -n $wall ]]; then opts+=(-t "$wall"); fi
   args=("$root/run.sh" worker "$g" "$nodes" "$n" "$mapping" "$list")
   echo "$g  nodes=$nodes  ranks=$n   $list"
-  if ! sbatch --test-only "${opts[@]}" "${args[@]}"; then errors=1; echo "REJECTED $g, see scheduler message"; continue; fi
-  if [[ $mode == check ]]; then continue; fi
+  if [[ $mode == check ]]; then
+    sbatch --test-only "${opts[@]}" "${args[@]}" </dev/null || errors=1
+    continue
+  fi
   if [[ -n ${tailid[$lane]:-} ]]; then opts+=("--dependency=afterany:${tailid[$lane]}"); fi
-  if ! receipt=$(sbatch --parsable "${opts[@]}" "${args[@]}"); then errors=1; continue; fi
+  if ! receipt=$(sbatch --parsable "${opts[@]}" "${args[@]}" </dev/null 2> >(tee -a "$out/submit.log" >&2)); then
+    echo "Submission stopped at $g. Previous job IDs saved. Rerun after correcting the request." | tee -a "$out/submit.log" >&2
+    exit 1
+  fi
   id=${receipt%%;*}
   [[ $id =~ ^[0-9]+$ ]] || { echo "Check squeue before submitting again: $receipt"; exit 1; }
   echo "$id" >"$out/$g.id.tmp"
@@ -159,6 +165,7 @@ while read -r g nodes n mapping list phase; do
 done <groups.tsv
 if [[ $mode == retry && $found == 0 ]]; then echo 'Unknown group'; exit 2; fi
 flock -u 9
-if [[ $mode == check || ${NO_WATCH:-0} == 1 ]]; then exit "$errors"; fi
-if ((errors)); then echo 'Some groups were rejected. Run again to submit only missing groups.'; fi
+if [[ $mode == check ]]; then exit "$errors"; fi
+[[ -s $out/submitted.tsv ]] || { echo 'No job receipts. Check results and squeue before submitting again.' >&2; exit 1; }
+if [[ ${NO_WATCH:-0} == 1 ]]; then exit 0; fi
 exec python3 report.py watch

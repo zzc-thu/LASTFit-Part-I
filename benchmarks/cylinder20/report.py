@@ -200,13 +200,18 @@ def render(rows,watch=False):
             page='  page %d/%d'%(i+1,pages)
         warnings=warnings[:2]
     print('Cylinder20  1201 x 401 x 200  GCL=1    '+time.strftime('%Y-%m-%d %H:%M:%S')+page)
+    pending='Standard unsubmitted %d    High-memory deferred %d'%(
+        sum(not r['job'] and r['phase']!='highmem' for r in rows),sum(r['state']=='HIMEM' for r in rows))
+    if not submitted:
+        print('No job IDs recorded. '+pending)
+        print('Check the submission output, results/submit.log (if present) and squeue.')
+        return True
     print('DONE %d/%d (%.1f%%)    STEPS %d/%d    RUN %d   BW %d   WAIT %d   OPEN %d   CHECK/FAIL %d'%(
         done,submitted,100.*done/max(1,submitted),sum(r['step'] for r in current),20*submitted,
         count('RUN'),count('BW'),count('WAIT'),count('OPEN'),failed))
     totals=['%s %d/%d'%(m,sum(r['method']==m and r['state']=='DONE' for r in current),
                         sum(r['method']==m for r in current)) for m in methods]
-    print('    '.join(totals)+'    Standard unsubmitted %d    High-memory deferred %d'%(
-        sum(not r['job'] and r['phase']!='highmem' for r in rows),sum(r['state']=='HIMEM' for r in rows)))
+    print('    '.join(totals+[pending]))
     print('JOBID    GROUP              N x PPN  GB/s/P delta%   '+'   '.join('%-32s'%m for m in methods))
     print(' '*53+'   '.join(['STATE  STEP   LIVE/T10   E10% E4%']*len(methods)))
     for g in keys:
@@ -238,7 +243,7 @@ if __name__=='__main__':
         try:
             while True:
                 rows=snapshot(True)
-                if action=='watch' and sys.stdout.isatty():print('\033[H\033[2J',end='')
+                if action=='watch' and sys.stdout.isatty() and any(r['job'] for r in rows):print('\033[H\033[2J',end='')
                 stop=render(rows,action=='watch');sys.stdout.flush()
                 if action=='status' or stop:break
                 time.sleep(10)

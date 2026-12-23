@@ -158,8 +158,7 @@ def main():
         rc=sp.call(['bash','run.sh','all'],env=dict(os.environ,NO_WATCH='1'))
         if rc:
             print('Incomplete submission. Skipping HF50 changes.',file=sys.stderr,flush=True)
-            if not (out/'submitted.tsv').exists():sys.exit(rc)
-            os.execlp('python3','python3','report.py','watch')
+            sys.exit(rc)
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         try:prepare(ids)
