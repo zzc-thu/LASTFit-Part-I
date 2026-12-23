@@ -117,7 +117,7 @@ def collect(live):
         elif jobs is None:r['state']='OPEN'
         elif (run/'probe'/'started').exists() and not (run/'probe.ok').exists():r['state']='BW'
         else:r['state']='WAIT'
-    for m in ('RK4','GMRES','DPLUR'):
+    for m in ('RK4','GMRES'):
         good=[r for r in rows if r['method']==m and r['state']=='DONE']
         if not good:continue
         ref=min(good,key=lambda r:int(r['cores']))
@@ -154,7 +154,7 @@ def aggregate(rows):
         ok=[r for r in group if r['state']=='DONE']
         if not ok:continue
         times=[r['T10'] for r in ok]
-        row=dict(ok[0],count=len(ok),expected=len(group),minT10=min(times),maxT10=max(times))
+        row=dict(ok[0],count=len(ok),expected=sum(bool(r['job']) for r in group),minT10=min(times),maxT10=max(times))
         for k in ('T10','BW_rank','BW_spread'):
             row[k]=st.median(float(r[k]) for r in ok)
         # Invert the median time, also for an even count of completed repeats.
@@ -163,30 +163,61 @@ def aggregate(rows):
         dest.append(row)
     savecsv(out/'median.csv',dest,'trial method cores nodes ppn x z mapping count expected T10 minT10 maxT10 BW_rank BW_spread speedup E10 E4 E_fixed E_alloc'.split())
 
-def render(rows):
-    methods=['RK4','GMRES','DPLUR']
-    done=sum(r['state']=='DONE' for r in rows)
-    failed=sum(r['state'] in ('FAIL','LOST','CHECK') for r in rows)
-    submitted=sum(bool(r['job']) for r in rows)
-    print('Cylinder20   1201 x 401 x 200   GCL=1    '+time.strftime('%Y-%m-%d %H:%M:%S')+
-          '    DONE %d/%d   STEPS %d/%d   CHECK/FAIL %d'%(done,submitted,sum(r['step'] for r in rows),20*submitted,failed))
-    print('JOBID    GROUP               N x PPN  GB/s/P delta%  '+'   '.join('%-30s'%m for m in methods))
-    print('                                                     '+'   '.join(['STATE  STEP  LIVE/T10  E10% E4%']*3))
-    for g in dict.fromkeys(r['group'] for r in rows):
-        part={r['method']:r for r in rows if r['group']==g}
-        a=next(iter(part.values()))
-        if not a['job']:continue
-        def cell(r):
-            if not r:return ' '*30
-            t=('%8.2f'%r['T10']) if 'T10' in r else r.get('elapsed','-')
-            return '%-5s %2d/20 %8s %5s %4s'%(r['state'],r['step'],t,('%.1f'%float(r['E10'])) if 'E10' in r else '-',('%.0f'%float(r['E4'])) if 'E4' in r else '-')
-        print('%-8s %-19s %2sx%-3s   %6s %5s   '%(a['job'],a['group'],a['nodes'],a['ppn'],a.get('BW_rank','-'),a.get('BW_spread','-'))+'   '.join(cell(part.get(m)) for m in methods))
-    print('N x PPN = nodes x active cores/node.  alt = cyclic:cyclic. sock2 = compact.  GB/s/P = triad per rank.  delta = (max-min)/mean across nodes.')
-    print('E10 uses same-method 1-core time. E4 uses 2 nodes, 2x2, 4 ranks. Missing baseline: - .  Ctrl+C detaches.')
-    for r in rows:
-        if r.get('warning'):print(r['case'],r['warning'])
-    print('Submitted %d/%d. Unsubmitted %d, including %d high-memory cases.'%(submitted,len(rows),len(rows)-submitted,sum(r['state']=='HIMEM' for r in rows)))
-    return all(r['state'] in ('DONE','FAIL','CHECK','LOST','READY','HIMEM','DEFER') for r in rows)
+def render(rows,watch=False):
+    import shutil
+    methods=['RK4','GMRES']
+    current=[r for r in rows if r['job']]
+    submitted=len(current)
+    def count(*states):return sum(r['state'] in states for r in current)
+    done=count('DONE')
+    failed=count('FAIL','LOST','CHECK')
+    stop=done+failed==submitted
+    tty=sys.stdout.isatty()
+    color=tty and 'NO_COLOR' not in os.environ and os.environ.get('TERM')!='dumb'
+    def cell(r):
+        if not r:return ' '*32
+        t=('%.2f'%r['T10']) if 'T10' in r else r.get('elapsed','-')
+        s='%-5s %2d/20 %9s %6s %3s'%(r['state'],r['step'],t,r.get('E10','-'),
+                                      '%.0f'%float(r['E4']) if 'E4' in r else '-')
+        if not color:return s
+        c={'DONE':32,'RUN':36,'BW':36,'WAIT':33,'OPEN':33}.get(r['state'],31)
+        return '\033[%dm%s\033[0m'%(c,s)
+    groups={}
+    for r in current:groups.setdefault(r['group'],{})[r['method']]=r
+    keys=list(groups)
+    warnings=[r for r in rows if r.get('warning')]
+    page=''
+    if watch and tty and not stop:
+        height=max(6,shutil.get_terminal_size((130,50)).lines-9-min(2,len(warnings)))
+        if len(keys)>height:
+            pinned=[g for g in keys if g.startswith('ref_') or any(
+                r['state'] in ('RUN','BW') for r in groups[g].values())][:height-1]
+            other=[g for g in keys if g not in pinned]
+            size=height-len(pinned)
+            pages=(len(other)+size-1)//size
+            i=int(time.time()//10)%pages
+            keys=pinned+other[i*size:(i+1)*size]
+            page='  page %d/%d'%(i+1,pages)
+        warnings=warnings[:2]
+    print('Cylinder20  1201 x 401 x 200  GCL=1    '+time.strftime('%Y-%m-%d %H:%M:%S')+page)
+    print('DONE %d/%d (%.1f%%)    STEPS %d/%d    RUN %d   BW %d   WAIT %d   OPEN %d   CHECK/FAIL %d'%(
+        done,submitted,100.*done/max(1,submitted),sum(r['step'] for r in current),20*submitted,
+        count('RUN'),count('BW'),count('WAIT'),count('OPEN'),failed))
+    totals=['%s %d/%d'%(m,sum(r['method']==m and r['state']=='DONE' for r in current),
+                        sum(r['method']==m for r in current)) for m in methods]
+    print('    '.join(totals)+'    Standard unsubmitted %d    High-memory deferred %d'%(
+        sum(not r['job'] and r['phase']!='highmem' for r in rows),sum(r['state']=='HIMEM' for r in rows)))
+    print('JOBID    GROUP              N x PPN  GB/s/P delta%   '+'   '.join('%-32s'%m for m in methods))
+    print(' '*53+'   '.join(['STATE  STEP   LIVE/T10   E10% E4%']*len(methods)))
+    for g in keys:
+        part=groups[g];a=next(iter(part.values()))
+        print('%-8s %-18s %2sx%-3s   %6s %6s   '%(a['job'],a['group'],a['nodes'],a['ppn'],
+              a.get('BW_rank','-'),a.get('BW_spread','-'))+'   '.join(cell(part.get(m)) for m in methods))
+    print('N x PPN = nodes x active ranks/node. GB/s/P = triad per rank. LIVE = elapsed, T10 = seconds for steps 11-20.')
+    print('E10 uses each solver\'s own 1x1 time. E4 uses 2 nodes, 2x2.  - = pending reference or timing.')
+    if watch and not stop:print('Refresh 10s. Ctrl+C detaches. Reconnect with bash C20_2M_once.sh watch in MPI_tests.')
+    for r in warnings:print(r['case'],r['warning'])
+    return stop
 def snapshot(live):
     out.mkdir(exist_ok=True)
     try:import fcntl
@@ -208,8 +239,8 @@ if __name__=='__main__':
             while True:
                 rows=snapshot(True)
                 if action=='watch' and sys.stdout.isatty():print('\033[H\033[2J',end='')
-                stop=render(rows);sys.stdout.flush()
+                stop=render(rows,action=='watch');sys.stdout.flush()
                 if action=='status' or stop:break
                 time.sleep(10)
-        except KeyboardInterrupt:print('\nDetached.  bash run.sh watch')
+        except KeyboardInterrupt:print('\nDetached.  Run bash C20_2M_once.sh watch in MPI_tests or bash run.sh watch in Cylinder20_2M.')
     else:sys.exit('invalid action')

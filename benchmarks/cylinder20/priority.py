@@ -38,7 +38,7 @@ def plan(ids):
         j,g,n,_,_,lane=line.split()
         if j not in q or lane=='highmem':continue
         a=q[j]
-        check(a[0]=='C3_'+g and a[1]==part and a[3]==int(n) and a[-1].samefile(root),'Wrong benchmark job '+j)
+        check(a[0]=='C2_'+g and a[1]==part and a[3]==int(n) and a[-1].samefile(root),'Wrong benchmark job '+j)
         active[j]=a
     target=max([a[3] for a in active.values() if a[2]=='PENDING']+[0])
     if not target or any(a[3]>=target and a[2]=='RUNNING' for a in active.values()):return (),[],{}
@@ -155,7 +155,11 @@ def main():
     ids=dict(zip(('G1','G3'),sys.argv[1:]))
     with open(str(out/'.priority.lock'),'a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        sp.check_call(['bash','run.sh','all'],env=dict(os.environ,NO_WATCH='1'))
+        rc=sp.call(['bash','run.sh','all'],env=dict(os.environ,NO_WATCH='1'))
+        if rc:
+            print('Incomplete submission. Skipping HF50 changes.',file=sys.stderr,flush=True)
+            if not (out/'submitted.tsv').exists():sys.exit(rc)
+            os.execlp('python3','python3','report.py','watch')
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         try:prepare(ids)

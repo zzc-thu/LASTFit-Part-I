@@ -32,8 +32,8 @@ case $mode in
   status|watch) exec python3 report.py "$mode";;
   plot) python3 report.py status; exec python3 plot.py;;
   plan) cat groups.tsv; exit 0;;
-  worker|segment|all|start|n1|n2|n4|n8|highmem|check|retry) ;;
-  *) echo 'bash run.sh [resources|check|start|all|priority G1_ID G3_ID|n1|n2|n4|n8|highmem|plan|status|watch|usage|plot|retry GROUP]' >&2; exit 2;;
+  worker|segment|all|first|start|n1|n2|n4|n8|highmem|check|retry) ;;
+  *) echo 'bash run.sh [resources|check|start|all|first|priority G1_ID G3_ID|n1|n2|n4|n8|highmem|plan|status|watch|usage|plot|retry GROUP]' >&2; exit 2;;
 esac
 if [[ $mode == worker || $mode == segment ]]; then
   g=$2; nodes=$3; n=$4; mapping=$5; list=$6
@@ -87,7 +87,7 @@ python3 -c 'import sys; assert sys.version_info >= (3,6)'
 if [[ $mode != check ]]; then
   source ./env.sh
   if [[ ! -s binaries.sha256 ]]; then
-    echo "Building LastFit1-avx2 and bandwidth probe"
+    echo "Building LastFit1-avx2 and bandwidth probe (results/build.log)"
     make -j4 PROFILE=ycsc-avx2 >"$out/build.log" 2>&1 || { tail -40 "$out/build.log"; exit 1; }
     mpiifort -fc=ifort -O3 -march=core-avx2 -fp-model precise -o triad triad.f90 >>"$out/build.log" 2>&1 || { tail -30 "$out/build.log"; exit 1; }
     sha256sum LastFit1-avx2 triad plane.bin SHA256SUMS >binaries.sha256.tmp
@@ -107,6 +107,8 @@ fi
 while read -r g nodes n mapping list phase; do
   lane=n$nodes
   if [[ $phase == highmem ]]; then lane=highmem; fi
+  # Let the two one-rank references start independently on separate nodes.
+  if [[ $g == ref_GMRES ]]; then lane=refGMRES; fi
   if [[ $mode == retry ]]; then
     [[ $g == "$retry" ]] || continue
     if [[ -s $out/$g.id ]]; then
@@ -120,12 +122,13 @@ while read -r g nodes n mapping list phase; do
       if (( !retry_ok )); then echo "$g already complete"; exit 1; fi
     fi
   else
-    if [[ $mode == all || $mode == check ]]; then
+    if [[ $mode == all || $mode == first || $mode == check ]]; then
+      if [[ $mode == first && $g =~ _r[23]$ ]]; then continue; fi
       [[ $lane != highmem ]] || continue
     elif [[ $mode == start ]]; then
-      [[ $lane == n1 || $lane == n2 ]] || continue
+      [[ $nodes -le 2 && $lane != highmem ]] || continue
     else
-      [[ $mode == "$lane" ]] || continue
+      [[ $mode == "$lane" || ( $mode == n1 && $lane == refGMRES ) ]] || continue
     fi
     if [[ -s $out/$g.id ]]; then continue; fi
   fi
@@ -134,11 +137,13 @@ while read -r g nodes n mapping list phase; do
   mem=0
   if [[ $phase == highmem ]]; then
     part=${HIGHMEM_PARTITION:?Specify a compatible two-socket 64-core Intel 8358 partition}
-    mem=${HIGHMEM_REQUEST:-420G}
+    mem=${HIGHMEM_REQUEST:-320G}
   fi
-  opts=(-J "C3_$g" -p "$part" --mem="$mem" -N "$nodes" -n "$((nodes*64))" --ntasks-per-node=64
+  opts=(-J "C2_$g" -p "$part" --mem="$mem" -N "$nodes" -n "$((nodes*64))" --ntasks-per-node=64
         --chdir="$root" --output="$out/$g-%j.log")
-  if [[ -n ${JOB_TIME:-} ]]; then opts+=(-t "$JOB_TIME"); fi
+  wall=${JOB_TIME:-}
+  if [[ $g == ref_* ]]; then wall=${REF_TIME:-$wall}; fi
+  if [[ -n $wall ]]; then opts+=(-t "$wall"); fi
   args=("$root/run.sh" worker "$g" "$nodes" "$n" "$mapping" "$list")
   echo "$g  nodes=$nodes  ranks=$n   $list"
   if ! sbatch --test-only "${opts[@]}" "${args[@]}"; then errors=1; echo "REJECTED $g, see scheduler message"; continue; fi

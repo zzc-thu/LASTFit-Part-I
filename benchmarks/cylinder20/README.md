@@ -1,20 +1,25 @@
-# Cylinder20 strong scaling on Intel 8358
+# Cylinder20 strong scaling for RK4 and GMRES on Intel 8358
 
-Use a clean committed checkout. Supply the existing Cylinder20 plane.bin and plane.json in INPUT. The grid is 1201 × 401 × 200, with GCL enabled. The input plane is checked against a fixed SHA-256. Run from the repository root.
+## Run on the cluster
 
-    python3 benchmarks/cylinder20/pack.py INPUT MPI_tests
+Upload just C20_2M_once.sh to MPI_tests as a binary transfer. Use Bash, GNU coreutils, tar, Slurm, flock, Python 3.6+ and the Intel MPI / ifort modules specified in env.sh. In MPI_tests run
 
-Upload Cylinder20_3M.tar.gz to MPI_tests on the cluster. Use bash, Slurm, flock, Python 3.6+ and the Intel MPI / ifort modules in env.sh. Run the following in MPI_tests.
+    bash C20_2M_once.sh
 
-    tar -xzf Cylinder20_3M.tar.gz
-    cd Cylinder20_3M
-    bash run.sh resources
-    bash run.sh check
-    bash run.sh all
+The launcher checks the embedded archive and files, creates Cylinder20_2M, builds the solver and bandwidth probe once, submits the standard groups and opens the live monitor. Keep this folder in place through the end of all jobs and restarts. The separate Cylinder20_2M.tar.gz contains the same files. To use that alternative, extract the archive, enter Cylinder20_2M and run bash run.sh all. Use one copy throughout.
 
-The resources and check commands use Slurm test-only requests. The all command builds the two binaries once, submits the standard 1, 2, 4 and 8 node groups, then monitors them. For limited resources use start (1 and 2 nodes) or n1, n2, n4, n8 separately. Each node count uses its own afterany chain so a failed group cannot suppress later groups. Independent chains can overlap if resources allow. Existing receipts are skipped on resubmission. For an inactive failed group use bash run.sh retry GROUP. Old attempt directories are preserved and the report switches to the new attempt.
+    bash C20_2M_once.sh watch
+    bash C20_2M_once.sh status
+    bash C20_2M_once.sh plot
 
-Use bash run.sh watch to reconnect, status to refresh once, usage for Slurm accounting and plot for figures (Matplotlib 3.3+). Ctrl+C during monitoring leaves queued and running jobs alone. The monitor covers every submitted group in this experiment. Keep previous versions separate. Copy results/median.csv and plot.py with the same relative paths to plot offline. Keep the whole working directory in place until all jobs and any restarts have finished.
+The monitor refreshes every 10 seconds. It shows live elapsed time, step, T10 and efficiency by solver. On short terminals the other rows rotate around the reference and active rows. Ctrl+C detaches while monitoring. The status command prints all submitted groups once. The plot command requires Matplotlib 3.3+ and writes PNG and PDF figures. For offline plots copy results/median.csv and plot.py with their relative paths intact.
+
+## Scope and scheduling
+
+- Default all runs 83 tests in 42 Slurm jobs. RK4 has 44 runs and GMRES has 39. For a shorter first pass use bash C20_2M_once.sh first to run the 65 distinct configurations in 34 jobs. Running all afterwards adds the 18 remaining repetitions in 8 jobs. Completed and queued groups with submission receipts are skipped. Use bash C20_2M_once.sh retry GROUP for an inactive failed group. Retrying a group repeats all its steps and preserves its old attempt directory.
+- Both 1×1 baselines use one active physical core on one exclusive node. They are submitted first, independently. Each node count uses an afterany chain, with the GMRES reference in its own allocation. Independent chains can overlap. All standard jobs use q_intel_share. Default submissions leave every other job alone.
+- Optional resources and check modes use Slurm test-only requests. The start mode selects 1 and 2 nodes. Individual modes n1, n2, n4 and n8 select one node count. Use usage for accounting and plan for group details.
+- Run the commands below inside Cylinder20_2M when using run.sh directly.
 
 ## Optional HF50 priority mode
 
@@ -28,10 +33,16 @@ Before scancel, priority.py checks the original job, directory, restart settings
 
 ## Comparisons
 
-Each run uses 20 steps, samples four residual components every 5 steps and times the last 10 steps separately. All methods share one binary. The comparison holds method, preconditioning, input, step count and solver options fixed across layouts. The timing covers a fixed number of steps and cannot establish time to convergence.
+Each run uses 20 steps, samples four residual components every 5 steps and times the last 10 steps separately. Both methods share one binary. The grid is 1201 × 401 × 200, with LASTFIT_GCL=1 and LASTFIT_RK_X=2. The comparison holds method, preconditioning, input, step count and solver options fixed across layouts. The timing covers a fixed number of steps and cannot establish time to convergence.
 
-- plan.tsv enumerates ranks, node counts, repetitions, mapping and estimated memory per node. The requested 1×1 baseline uses one node. The 2×2 and 4×1 cases span 1, 2 and 4 nodes. The 4×4, 16×1, 8×8 and 64×1 cases span 1, 2, 4 and 8 nodes.
-- The 16×4 sweep has three repetitions. On two nodes the same allocation runs 16+16 and 32+0 ranks per socket. Additional layouts allow comparisons at fixed ranks per node. Host, CPU and socket are recorded inside each rank and checked against the bandwidth probe.
+- plan.tsv enumerates ranks, node counts, repetitions, mapping and estimated memory per node. The requested 1×1 baseline uses one node. The 2×2 and 4×1 cases span 1, 2 and 4 nodes. The 4×4, 16×1, 8×8 and 64×1 cases span 1, 2, 4 and 8 nodes subject to the memory limits below.
+- The 16×4 sweep has three repetitions. On two nodes the same allocation runs 16+16 and 32+0 ranks per node across the two sockets. Additional layouts allow comparisons at fixed ranks per node. Host, CPU and socket are recorded inside each rank and checked against the bandwidth probe.
 - The triad probe uses a warm-up and five samples. bandwidth.csv gives the median logical GB/s per host and per rank. This measures available streaming bandwidth under the placement. Solver performance can also change with cache, MPI and load imbalance.
-- summary.csv and median.csv report T10, speedup T1/Tp, E10 = 100 T1/(p Tp), E4 = 400 T4/(p Tp) with a two-node 2×2 reference, allocation efficiency and a separate fixed-density comparison. Missing references stay blank. Inspect residual checks and repeat ranges before interpreting speedups. No 90% threshold is imposed on measured values.
-- One-node DPLUR and one-node 64-rank GMRES are excluded from standard submissions on memory estimates. They remain in the plan for an optional matching Intel 8358 high-memory partition via HIGHMEM_PARTITION and bash run.sh highmem (420G requested by default). Do not substitute a different CPU for a missing single-rank reference. Memory estimates extrapolate from smaller runs and should be checked with sacct.
+- summary.csv and median.csv report T10, speedup T1/Tp, E10 = 100 T1/(p Tp), E4 = 400 T4/(p Tp) with a two-node 2×2 reference, allocation efficiency and a separate fixed-density comparison. E10 stays blank until the corresponding measured 1×1 time is available. It is then recomputed for completed tests. Inspect residual checks and repeat ranges before interpreting speedups. No 90% threshold is imposed on measured values.
+- Only the five one-node, 64-rank GMRES runs are deferred on memory estimates. These are 8×8, 64×1 and three runs of 16×4. Both single-core baselines are included. The five deferred cases require a compatible high-memory Intel 8358 partition via HIGHMEM_PARTITION and bash run.sh highmem (320G requested by default). Estimates extrapolate from smaller runs and should be checked with sacct.
+
+## Rebuild the distribution
+
+Use a clean committed checkout. Supply the existing plane.bin and plane.json in INPUT. The input plane is checked against a fixed SHA-256. From the repository root run
+
+    python3 benchmarks/cylinder20/pack.py INPUT MPI_tests

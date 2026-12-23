@@ -10,7 +10,7 @@ from matplotlib.ticker import FixedLocator,ScalarFormatter,NullLocator
 out=Path(__file__).resolve().parent/'results'
 data=list(csv.DictReader((out/'median.csv').open()))
 if not data:raise SystemExit('No verified timings yet')
-methods=['RK4','GMRES','DPLUR']
+methods=['RK4','GMRES']
 colors={1:'#343b49',2:'#0073b5',4:'#d45100',8:'#00836e'}
 symbols={1:'o',2:'s',4:'^',8:'D'}
 plt.rcParams.update({'font.size':10,'font.family':'DejaVu Sans','axes.edgecolor':'#a2b5c8',
@@ -30,35 +30,35 @@ def frame(ax,title):
     ax.grid(True,color='#dde7f0',lw=.8)
     ax.set_axisbelow(True)
 def runs(m):return {r['trial']:r for r in data if r['method']==m}
-fig,axes=plt.subplots(2,3,figsize=(12.8,7.9))
+fig,axes=plt.subplots(2,len(methods),figsize=(9.6,7.9))
 for j,m in enumerate(methods):
     rr=runs(m)
-    b=rr.get('ref_'+m) or rr.get('n2_2x2')
+    b=rr.get('ref_'+m)
     for i,shapes in enumerate([[(2,2),(4,4),(8,8)],[(4,1),(16,1),(64,1)]]):
         ax=axes[i,j]
         frame(ax,m+'   /   '+'   '.join('%d×%d'%v for v in shapes))
         if not b:
-            ax.text(.5,.5,'Awaiting reference',transform=ax.transAxes,ha='center');continue
-        anchor=int(b['cores'])
-        xx=[1,2,4,8,16,32,64] if anchor==1 else [4,8,16,32,64]
+            ax.text(.5,.5,'Awaiting 1×1 baseline',transform=ax.transAxes,ha='center');continue
+        anchor=1
+        xx=[1,2,4,8,16,32,64]
         ticks(ax,'x',xx);ticks(ax,'y',[v//anchor for v in xx])
         ax.set_xlim(anchor*.84,76);ax.set_ylim(.55,88/anchor)
         ax.plot([anchor,64],[1,64/anchor],':',color='#8294a7',lw=2)
         for n in colors:
             points=[]
-            if n==1 and anchor==1:points.append((1,1.))
+            if n==1:points.append((1,1.))
             for x,z in shapes:
                 r=rr.get('n%d_%dx%d'%(n,x,z))
                 if r:points.append((x*z,float(b['T10'])/float(r['T10'])))
             if points:
                 ax.plot(*zip(*points),color=colors[n],marker=symbols[n],mfc='white',mew=1.4,ms=6)
-        ax.set_ylabel('Speedup   /   '+('1 rank' if anchor==1 else '4 ranks, 2 nodes, 2×2'))
+        ax.set_ylabel('Speedup   /   1 rank')
         if i:ax.set_xlabel('Active physical cores')
 fig.tight_layout(rect=(0,.065,1,1),h_pad=2.7,w_pad=1.5)
 fig.legend(handles=[Line2D([],[],color=colors[n],marker=symbols[n],mfc='white',label='%d node%s'%(n,'s' if n>1 else '')) for n in colors]+
            [Line2D([],[],ls=':',color='#8294a7',lw=2,label='Ideal')],ncol=5,loc='lower center',frameon=False)
 save(fig,'scaling')
-fig,axes=plt.subplots(2,3,figsize=(12.8,7.3))
+fig,axes=plt.subplots(2,len(methods),figsize=(9.6,7.3))
 for j,m in enumerate(methods):
     rr=runs(m)
     for i,(field,unit) in enumerate([('T10','Steps 11–20 (s)'),('BW_rank','Triad GB/s per rank')]):
