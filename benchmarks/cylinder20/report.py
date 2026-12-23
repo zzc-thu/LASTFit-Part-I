@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Cylinder20. Standard library only. Jobs and steps have separate directories."""
+import csv,sys,math,os,re,time,statistics as st,subprocess as sp,getpass
+from pathlib import Path
+root=Path(__file__).resolve().parent
+os.chdir(str(root))
+out=Path('results')
+plan=list(csv.DictReader(open('plan.tsv'),delimiter='\t'))
+def require(ok,what):
+    if not ok:raise ValueError(what)
+def read(p):
+    try:return p.read_text(errors='replace').strip()
+    except FileNotFoundError:return ''
+def num(s):
+    t=float(s.replace('D','E'))
+    require(math.isfinite(t),'nonfinite value')
+    return t
+def ranks(d,r):
+    n,nn,pp=map(int,[r['cores'],r['nodes'],r['ppn']])
+    table={}; hosts=[];used=set();counts={}
+    for j in range(n):
+        i,h,c,s=read(d/('rank.'+str(j))).split()
+        require(int(i)==j and c.isdigit() and s.isdigit() and (h,c) not in used,'bad or duplicate CPU')
+        used.add((h,c))
+        if h not in hosts:hosts.append(h)
+        require(hosts.index(h)==(j//pp if r['mapping']!='cyclic' else j%nn),'rank order')
+        socket=counts.setdefault(h,{})
+        socket[s]=socket.get(s,0)+1
+        table[j]=(h,c,s)
+    require(len(hosts)==nn,'wrong host count')
+    for h in hosts:require(sorted(counts[h].values())==([pp] if pp==1 or r['mapping']=='compact' else [pp//2]*2),'unbalanced sockets '+h)
+    return table
+def probe(d,r):
+    table=ranks(d,r); data={}
+    for f in d.glob('bw.*'):
+        lead=int(f.name.split('.')[-1]);h=table[lead][0]
+        lines=[line.split() for line in read(f).splitlines()]
+        require([a[0] for a in lines]==list('12345') and h not in data,'invalid bandwidth trials')
+        rates=[num(v) for t,k,v in lines if k==r['ppn']]
+        require(len(rates)==5 and min(rates)>0,'bandwidth data incomplete')
+        data[h]=st.median(rates)
+    require(len(data)==int(r['nodes']),'missing bandwidth host')
+    return table,data
+def samples(d):
+    return [s.split() for s in read(d/'startup.tmp').splitlines()
+        if re.match(r'^\s*(5|10|15|20)\s+',s) and len(s.split())==5]
+def validate(d,r):
+    actual=ranks(d,r)
+    require(actual==ranks(d.parent/'probe',r),'solver and probe placement differ')
+    log=read(d/'startup.tmp')
+    require('LASTFIT_GCL=1' in log and 'LASTFIT_RK_X=2' in log,'wrong GCL or RK option')
+    require(re.search(r'MPI layout\s+'+r['x']+r'\s*x\s*'+r['z']+r'\s+physical',log),'wrong grid decomposition')
+    require((d/'Config.cfg').read_bytes()==(Path('cases')/r['case']/'Config.cfg').read_bytes(),'config changed')
+    require((d/'plane.bin').samefile('plane.bin'),'different plane')
+    step,a,b=read(d/'timing.txt').split()
+    require(step=='20' and num(a)>num(b)>0,'invalid timing')
+    res=samples(d)
+    require([s[0] for s in res]==['5','10','15','20'],'missing residual')
+    vec=[num(v) for s in res for v in s[1:]]
+    (d/'residual.dat').write_text(''.join(' '.join(s)+'\n' for s in res))
+    return num(a),num(b),vec
+def atomic(p,txt):
+    tmp=p.with_name(p.name+'.tmp.'+str(os.getpid()))
+    tmp.write_text(txt);os.replace(str(tmp),str(p))
+def savecsv(path,rows,fields):
+    import io
+    stream=io.StringIO()
+    w=csv.DictWriter(stream,fieldnames=fields,extrasaction='ignore',lineterminator='\n')
+    w.writeheader();w.writerows(rows)
+    atomic(path,stream.getvalue())
+def queue():
+    try:
+        data=sp.check_output(['squeue','-h','-u',getpass.getuser(),'-o','%i|%T'],timeout=8).decode()
+        return dict(s.strip().split('|',1) for s in data.splitlines() if '|' in s)
+    except (OSError,sp.SubprocessError):return None
+def fmt(t):return '{:.2f}'.format(t)
+def clock(t):
+    return '%02d:%02d:%02d'%(t//3600,t//60%60,t%60)
+def collect(live):
+    jobs=queue() if live else None
+    rows=[];bw=[];known={}
+    for r0 in plan:
+        r=r0.copy();rows.append(r)
+        g=r['group'];m=r['method']
+        j=read(out/(g.replace('sock2_', 'n2_')+'.id'));r['job']=j
+        run=out/g/j;d=run/m;f=d/'started'
+        r.update(state=('HIMEM' if r['phase']=='highmem' else 'DEFER' if int(r['nodes'])>2 else 'READY'),step=0)
+        if not j:continue
+        if g not in known:
+            known[g]={}
+            if (run/'probe.ok').exists():
+                try:
+                    table,rates=probe(run/'probe',r)
+                    pp=int(r['ppn']);vs=list(rates.values());avg=st.mean(vs)
+                    known[g]=dict(BW_rank=fmt(avg/pp),BW_spread=fmt(100*(max(vs)-min(vs))/avg),
+                                  hosts=','.join(sorted(rates)))
+                    for h in sorted(rates):
+                        bw.append(dict(group=g,job=j,host=h,ppn=pp,GB_s=fmt(rates[h]),GB_s_rank=fmt(rates[h]/pp)))
+                except Exception as e:known[g]={'warning':str(e)}
+        r.update(known[g])
+        if (d/'done').exists():
+            try:
+                t,a,b=read(d/'timing.txt').split()
+                r.update(T0=num(a),T10=num(b),vec=[num(v) for s in read(d/'residual.dat').splitlines() for v in s.split()[1:]])
+                require(t=='20' and r['T0']>r['T10']>0 and len(r['vec'])==16 and 'hosts' in r,'incomplete output')
+                r.update(state='DONE',step=20)
+            except Exception as e:r.update(state='CHECK',warning=str(e))
+            continue
+        if f.exists():
+            r['step']=max([0]+[int(s[0]) for s in samples(d)])
+            r['elapsed']=clock(max(0,int(time.time()-f.stat().st_mtime)))
+        if (d/'failed').exists() or (run/'failed').exists() or (run/'finished').exists():
+            r.update(state='FAIL',warning=read(d/'failed') or read(run/'failed') or 'incomplete')
+        elif jobs is not None and j not in jobs and time.time()-(out/(g.replace('sock2_', 'n2_')+'.id')).stat().st_mtime>30:
+            r.update(state='LOST',warning='see sacct and slurm log')
+        elif f.exists():r['state']='RUN' if jobs is not None else 'OPEN'
+        elif jobs is None:r['state']='OPEN'
+        elif (run/'probe'/'started').exists() and not (run/'probe.ok').exists():r['state']='BW'
+        else:r['state']='WAIT'
+    for m in ('RK4','GMRES','DPLUR'):
+        good=[r for r in rows if r['method']==m and r['state']=='DONE']
+        if not good:continue
+        ref=min(good,key=lambda r:int(r['cores']))
+        for r in good:
+            errors=[abs(a-b)/(1.e-15+1.e-8*max(abs(a),abs(b))) for a,b in zip(ref['vec'],r['vec'])]
+            r.update(compare=ref['case'],max_scaled_error='{:.4g}'.format(max(errors)))
+            if max(errors)>1:r.update(state='CHECK',warning='residual differs')
+        bases={r['group']:r for r in good if r['state']=='DONE'}
+        serial=next((r for r in bases.values() if r['trial']=='ref_'+m),None)
+        for r in good:
+            if r['state']!='DONE':continue
+            t=r['T10'];n=int(r['cores'])
+            if n>=4 and 'n2_2x2' in bases:
+                r.update(E4=fmt(400*bases['n2_2x2']['T10']/(n*t)))
+            if serial:
+                speed=serial['T10']/t
+                r.update(speedup='{:.5f}'.format(speed),E10=fmt(100*speed/n),E_alloc=fmt(100*speed/(64*int(r['nodes']))))
+            key={'n2_8x2':'n2_8x2','n4_16x2':'n2_8x2','n8_16x4':'n2_8x2',
+                 'n2_16x2':'n2_16x2','n4_16x4':'n2_16x2'}.get(r['trial'])
+            if key in bases:
+                anchor=bases[key]
+                r.update(anchor=key,E_fixed=fmt(100*anchor['T10']*int(anchor['cores'])/(n*t)))
+    savecsv(out/'summary.csv',rows,list(plan[0])+['job','state','step','elapsed','T0','T10','speedup','E10','E4','E_alloc','anchor','E_fixed','BW_rank','BW_spread','hosts','compare','max_scaled_error','warning'])
+    savecsv(out/'bandwidth.csv',bw,['group','job','host','ppn','GB_s','GB_s_rank'])
+    aggregate(rows)
+    return rows
+
+def aggregate(rows):
+    buckets={}
+    for r in rows:
+        buckets.setdefault((r['method'],r['trial']),[]).append(r)
+    dest=[]
+    for group in buckets.values():
+        ok=[r for r in group if r['state']=='DONE']
+        if not ok:continue
+        times=[r['T10'] for r in ok]
+        row=dict(ok[0],count=len(ok),expected=len(group),minT10=min(times),maxT10=max(times))
+        for k in ('T10','BW_rank','BW_spread'):
+            row[k]=st.median(float(r[k]) for r in ok)
+        # Invert the median time, also for an even count of completed repeats.
+        for k in ('speedup','E10','E4','E_alloc','E_fixed'):
+            if k in row:row[k]=round(float(row[k])*ok[0]['T10']/row['T10'],4)
+        dest.append(row)
+    savecsv(out/'median.csv',dest,'trial method cores nodes ppn x z mapping count expected T10 minT10 maxT10 BW_rank BW_spread speedup E10 E4 E_fixed E_alloc'.split())
+
+def render(rows):
+    methods=['RK4','GMRES','DPLUR']
+    done=sum(r['state']=='DONE' for r in rows)
+    failed=sum(r['state'] in ('FAIL','LOST','CHECK') for r in rows)
+    print('Cylinder20   1201 x 401 x 200   GCL=1    '+time.strftime('%Y-%m-%d %H:%M:%S')+
+          '    DONE %d/%d   STEPS %d/%d   CHECK/FAIL %d'%(done,len(rows),sum(r['step'] for r in rows),20*len(rows),failed))
+    print('JOBID    GROUP               N x PPN  GB/s/P delta%  '+'   '.join('%-30s'%m for m in methods))
+    print('                                                     '+'   '.join(['STATE  STEP  LIVE/T10  E10% E4%']*3))
+    for g in dict.fromkeys(r['group'] for r in rows):
+        part={r['method']:r for r in rows if r['group']==g}
+        a=next(iter(part.values()))
+        if not a['job']:continue
+        def cell(r):
+            if not r:return ' '*30
+            t=('%8.2f'%r['T10']) if 'T10' in r else r.get('elapsed','-')
+            return '%-5s %2d/20 %8s %5s %4s'%(r['state'],r['step'],t,('%.1f'%float(r['E10'])) if 'E10' in r else '-',('%.0f'%float(r['E4'])) if 'E4' in r else '-')
+        print('%-8s %-19s %2sx%-3s   %6s %5s   '%(a['job'],a['group'],a['nodes'],a['ppn'],a.get('BW_rank','-'),a.get('BW_spread','-'))+'   '.join(cell(part.get(m)) for m in methods))
+    print('N x PPN = nodes x active cores/node.  alt = cyclic:cyclic. sock2 = compact.  GB/s/P = triad per rank.  delta = (max-min)/mean across nodes.')
+    print('E10 uses same-method 1-core time. E4 uses 2 nodes, 2x2, 4 ranks. Missing baseline: - .  Ctrl+C detaches.')
+    for r in rows:
+        if r.get('warning'):print(r['case'],r['warning'])
+    print('Submitted cases %d. Unsubmitted %d, including %d high-memory cases.'%(sum(bool(r['job']) for r in rows),sum(not r['job'] for r in rows),sum(r['state']=='HIMEM' for r in rows)))
+    return all(r['state'] in ('DONE','FAIL','CHECK','LOST','READY','HIMEM','DEFER') for r in rows)
+def snapshot(live):
+    out.mkdir(exist_ok=True)
+    try:import fcntl
+    except ImportError:fcntl=None
+    with open(str(out/'.report.lock'),'a') as lock:
+        if fcntl:fcntl.flock(lock,fcntl.LOCK_EX)
+        return collect(live)
+if __name__=='__main__':
+    action=sys.argv[1]
+    if action in ('validate','probe'):
+        g,j,m=sys.argv[2:5]
+        r=next(r for r in plan if r['group']==g and (m=='probe' or r['method']==m))
+        d=out/g/j/m
+        if action=='probe':print(probe(d,r)[1])
+        else:print(validate(d,r)[:2])
+    elif action=='export':snapshot(False)
+    elif action in ('status','watch'):
+        try:
+            while True:
+                rows=snapshot(True)
+                if action=='watch' and sys.stdout.isatty():print('\033[H\033[2J',end='')
+                stop=render(rows);sys.stdout.flush()
+                if action=='status' or stop:break
+                time.sleep(10)
+        except KeyboardInterrupt:print('\nDetached.  bash run.sh watch')
+    else:sys.exit('invalid action')
