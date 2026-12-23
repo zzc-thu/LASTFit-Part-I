@@ -188,7 +188,7 @@ Module Monitor
      real(rk),parameter::rhs_tol=sqrt(spacing(1.0_rk))
 
      IfConverge=.false.
-     if(AnalysisType==Steady_NS_Analysis)then
+     if(AnalysisType==Steady_NS_Analysis.and.Steady_Run_Mode/=1)then
        peak=global_peak(dUcons(:,1:nx_local,2:Ny-1,1:nz_local), &
                         dShockH(1:nx_local,1:nz_local),dShockV(1:nx_local,1:nz_local))
        if(peak<Converge_Tol)then
@@ -202,7 +202,7 @@ Module Monitor
        endif
      endif
 
-     if(Steady_Run_Mode/=0)return
+     if(Steady_Run_Mode==2)return
      averages=0.d0
      if(mod(Iter,StepsOutputScreen)==0)then
        local_stats(1)=sum(abs(dUcons(1,1:nx_local,2:Ny-1,1:nz_local)))
@@ -215,6 +215,13 @@ Module Monitor
        averages(3:4)=sqrt(averages(3:4)/points)
        AVE_RES_Rho=averages(1)
        AVE_RES_RhoE=averages(2)
+     endif
+     if(Steady_Run_Mode==1)then
+       if(MyId==0)then
+         write(*,'(i0,4(1x,es23.15))')Iter,averages
+         flush(6)
+       endif
+       return
      endif
      call Write_Brief_Information(Iter,CFL,DT0,averages,time_origin)
    contains

@@ -44,17 +44,18 @@ MODULE FD5_Order
                                                     &  ( -9.D0 - 0.5D0 * alpha_do) / BI, &
                                                     &  (  1.D0 + 1.D0 / 12.D0 * alpha_do) / BI/) 
 
-  private :: stencil_xi_row,stencil_eta_row,stencil_zeta_row
+  private :: stencil_xi_row,stencil_eta_row
   contains
 
   ! Sequence association folds (variable,x) into one contiguous row.
   ! A unit step advances one component, a NumVar step one x point.
   ! The caller has cleared the halos and handles one-sided closures.
-  subroutine stencil_xi_row(out,f,c)
-    real(rk),intent(inout)::out(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1-overlap:nz_local+overlap)
-    real(rk),intent(in)::f(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1-overlap:nz_local+overlap),c(-3:3)
+  subroutine stencil_xi_row(out,f,c,nk)
+    integer(ik),intent(in)::nk
+    real(rk),intent(inout)::out(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1:nk)
+    real(rk),intent(in)::f(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1:nk),c(-3:3)
     integer(ik) q,j,k
-    do k=1,nz_local
+    do k=1,nk
       do j=1,Ny
         do q=1+NumVar*merge(3,0,ModelType==1 .and. npx==0),NumVar*(nx_local-merge(3,0,npx==npx0-1))
           out(q,j,k) = c(-3)*f(q-3*NumVar,j,k) &
@@ -69,11 +70,12 @@ MODULE FD5_Order
     enddo
   end subroutine
 
-  subroutine stencil_eta_row(out,f,c)
-    real(rk),intent(inout)::out(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1-overlap:nz_local+overlap)
-    real(rk),intent(in)::f(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1-overlap:nz_local+overlap),c(-3:3)
+  subroutine stencil_eta_row(out,f,c,nk)
+    integer(ik),intent(in)::nk
+    real(rk),intent(inout)::out(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1:nk)
+    real(rk),intent(in)::f(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1:nk),c(-3:3)
     integer(ik) q,j,k
-    do k=1,nz_local
+    do k=1,nk
       do j=4,Ny-3
         do q=1,NumVar*nx_local
           out(q,j,k) = c(-3)*f(q,j-3,k) &
@@ -88,11 +90,13 @@ MODULE FD5_Order
     enddo
   end subroutine
 
-  subroutine stencil_zeta_row(out,f,c)
-    real(rk),intent(inout)::out(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1-overlap:nz_local+overlap)
-    real(rk),intent(in)::f(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1-overlap:nz_local+overlap),c(-3:3)
+  ! The input slab includes the exchanged k halo on both sides.
+  subroutine zeta_planes(out,f,c,nk)
+    integer(ik),intent(in)::nk
+    real(rk),intent(inout)::out(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1:nk)
+    real(rk),intent(in)::f(1-NumVar*overlap:NumVar*(nx_local+overlap),Ny,1-overlap:nk+overlap),c(-3:3)
     integer(ik) q,j,k
-    do k=1,nz_local
+    do k=1,nk
       do j=1,Ny
         do q=1,NumVar*nx_local
           out(q,j,k) = c(-3)*f(q,j,k-3) &
@@ -109,19 +113,21 @@ MODULE FD5_Order
 
 
 ! Xi direction normal derivatives f(:,:,:,:)
-subroutine Cal_Deri_Dxi_5th_up_numvar(df,f_loc)
+! Same physical stencil for a whole field or a contiguous slab. No k halo here.
+subroutine xi_planes(df,f_loc,c,nk)
    implicit none
-   real( kind = rk ), intent(in)::f_loc(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
-   real( kind = rk ), intent(out)::  df(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
+   integer(ik),intent(in)::nk
+   real(rk),intent(in)::c(-3:3)
+   real( kind = rk ), intent(in)::f_loc(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1:nk)
+   real( kind = rk ), intent(inout)::  df(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1:nk)
    
    integer( kind = ik )::ic,jc,kc,iVar 
 
-   call zero_derivative_halo(df)
-   call stencil_xi_row(df,f_loc,CO_FD_Upwind)
+   call stencil_xi_row(df,f_loc,c,nk)
 
    if( ModelType == 1)then 
    if(npx == 0) then
-    do kc = 1,nz_local
+    do kc = 1,nk
      do jc = 1,Ny
       ic = 1
       do iVar = 1, NumVar            
@@ -155,7 +161,7 @@ subroutine Cal_Deri_Dxi_5th_up_numvar(df,f_loc)
    endif
    
    if(npx == npx0 - 1) then
-    do kc = 1,nz_local
+    do kc = 1,nk
      do jc = 1,Ny
       ic = nx_local
       do iVar = 1, NumVar
@@ -186,6 +192,15 @@ subroutine Cal_Deri_Dxi_5th_up_numvar(df,f_loc)
      enddo 
     enddo
    endif
+end subroutine xi_planes
+
+subroutine Cal_Deri_Dxi_5th_up_numvar(df,f_loc)
+   implicit none
+   real( kind = rk ), intent(in)::f_loc(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
+   real( kind = rk ), intent(out)::  df(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
+   
+   call zero_derivative_halo(df)
+   call xi_planes(df(:,:,:,1:nz_local),f_loc(:,:,:,1:nz_local),CO_FD_Upwind,nz_local)
 end subroutine Cal_Deri_Dxi_5th_up_numvar
 
 subroutine Cal_Deri_Dxi_5th_ce_numvar(df,f_loc)
@@ -193,82 +208,8 @@ subroutine Cal_Deri_Dxi_5th_ce_numvar(df,f_loc)
    real( kind = rk ), intent(in)::f_loc(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
    real( kind = rk ), intent(out)::  df(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
    
-   integer( kind = ik )::ic,jc,kc,iVar 
-
    call zero_derivative_halo(df)
-   call stencil_xi_row(df,f_loc,CO_FD_Center)
-
-   
-   if( ModelType == 1)then 
-   if(npx == 0) then
-    do kc = 1,nz_local
-     do jc = 1,Ny
-      ic = 1
-      do iVar = 1, NumVar  
-      df(iVar,ic,jc,kc) = BC1(1) * f_loc(iVar,ic  ,jc,kc) &
-                       &+ BC1(2) * f_loc(iVar,ic+1,jc,kc) &
-                       &+ BC1(3) * f_loc(iVar,ic+2,jc,kc) &
-                       &+ BC1(4) * f_loc(iVar,ic+3,jc,kc) &
-                       &+ BC1(5) * f_loc(iVar,ic+4,jc,kc)
-    
-      enddo
-         
-      ic = 2
-      do iVar = 1, NumVar
-      df(iVar,ic,jc,kc) = BC2(1) * f_loc(iVar,ic-1,jc,kc) &
-                       &+ BC2(2) * f_loc(iVar,ic  ,jc,kc) &
-                       &+ BC2(3) * f_loc(iVar,ic+1,jc,kc) &
-                       &+ BC2(4) * f_loc(iVar,ic+2,jc,kc) &
-                       &+ BC2(5) * f_loc(iVar,ic+3,jc,kc)
-      enddo
-    
-      ic = 3
-      do iVar = 1, NumVar                                
-      df(iVar,ic,jc,kc) = BC3(1) * f_loc(iVar,ic-2,jc,kc) &
-                       &+ BC3(2) * f_loc(iVar,ic-1,jc,kc) &
-                       &+ BC3(3) * f_loc(iVar,ic  ,jc,kc) &
-                       &+ BC3(4) * f_loc(iVar,ic+1,jc,kc) &
-                       &+ BC3(5) * f_loc(iVar,ic+2,jc,kc)
-      enddo
-     enddo 
-    enddo
-   endif
-   endif
-   
-   if(npx == npx0 - 1) then
-    do kc = 1,nz_local
-     do jc = 1,Ny
-      ic = nx_local
-      do iVar = 1, NumVar
-      df(iVar,ic,jc,kc) =- BC1(1) * f_loc(iVar,ic  ,jc,kc) &
-                        &- BC1(2) * f_loc(iVar,ic-1,jc,kc) &
-                        &- BC1(3) * f_loc(iVar,ic-2,jc,kc) &
-                        &- BC1(4) * f_loc(iVar,ic-3,jc,kc) &
-                        &- BC1(5) * f_loc(iVar,ic-4,jc,kc)
-      enddo
-
-      ic = nx_local-1
-      do iVar = 1, NumVar
-      df(iVar,ic,jc,kc) =- BC2(1) * f_loc(iVar,ic+1,jc,kc) &
-                   &- BC2(2) * f_loc(iVar,ic  ,jc,kc) &
-                   &- BC2(3) * f_loc(iVar,ic-1,jc,kc) &
-                   &- BC2(4) * f_loc(iVar,ic-2,jc,kc) &
-                   &- BC2(5) * f_loc(iVar,ic-3,jc,kc)
-      enddo
-
-      ic = nx_local-2
-      do iVar = 1, NumVar                                
-      df(iVar,ic,jc,kc) = -BC3(1) * f_loc(iVar,ic+2,jc,kc) &
-                   &- BC3(2) * f_loc(iVar,ic+1,jc,kc) &
-                   &- BC3(3) * f_loc(iVar,ic  ,jc,kc) &
-                   &- BC3(4) * f_loc(iVar,ic-1,jc,kc) &
-                   &- BC3(5) * f_loc(iVar,ic-2,jc,kc)
-      enddo
-     enddo 
-    enddo
-   endif
-   
-   
+   call xi_planes(df(:,:,:,1:nz_local),f_loc(:,:,:,1:nz_local),CO_FD_Center,nz_local)
 end subroutine Cal_Deri_Dxi_5th_ce_numvar
 
 subroutine Cal_Deri_Dxi_5th_do_numvar(df,f_loc)
@@ -276,79 +217,8 @@ subroutine Cal_Deri_Dxi_5th_do_numvar(df,f_loc)
    real( kind = rk ), intent(in)::f_loc(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
    real( kind = rk ), intent(out)::  df(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
    
-   integer( kind = ik )::ic,jc,kc,iVar 
-
    call zero_derivative_halo(df)
-   call stencil_xi_row(df,f_loc,CO_FD_Dowind)
-   
-   if( ModelType == 1)then  
-   if(npx == 0) then
-    do kc = 1,nz_local
-     do jc = 1,Ny
-      ic = 1
-      do iVar = 1, NumVar
-      df(iVar,ic,jc,kc) = BC1(1) * f_loc(iVar,ic  ,jc,kc) &
-                       &+ BC1(2) * f_loc(iVar,ic+1,jc,kc) &
-                       &+ BC1(3) * f_loc(iVar,ic+2,jc,kc) &
-                       &+ BC1(4) * f_loc(iVar,ic+3,jc,kc) &
-                       &+ BC1(5) * f_loc(iVar,ic+4,jc,kc)    
-      enddo
-      ic = 2
-      do iVar = 1, NumVar
-      df(iVar,ic,jc,kc) = BC2(1) * f_loc(iVar,ic-1,jc,kc) &
-                       &+ BC2(2) * f_loc(iVar,ic  ,jc,kc) &
-                       &+ BC2(3) * f_loc(iVar,ic+1,jc,kc) &
-                       &+ BC2(4) * f_loc(iVar,ic+2,jc,kc) &
-                       &+ BC2(5) * f_loc(iVar,ic+3,jc,kc)
-      enddo
-    
-      ic = 3
-      do iVar = 1, NumVar                                
-      df(iVar,ic,jc,kc) = BC3(1) * f_loc(iVar,ic-2,jc,kc) &
-                       &+ BC3(2) * f_loc(iVar,ic-1,jc,kc) &
-                       &+ BC3(3) * f_loc(iVar,ic  ,jc,kc) &
-                       &+ BC3(4) * f_loc(iVar,ic+1,jc,kc) &
-                       &+ BC3(5) * f_loc(iVar,ic+2,jc,kc)
-      enddo
-     enddo 
-    enddo
-   endif
-   endif
-   
-   if(npx == npx0 - 1) then
-    do kc = 1,nz_local
-     do jc = 1,Ny
-      ic = nx_local
-      do iVar = 1, NumVar
-      df(iVar,ic,jc,kc) =- BC1(1) * f_loc(iVar,ic  ,jc,kc) &
-                        &- BC1(2) * f_loc(iVar,ic-1,jc,kc) &
-                        &- BC1(3) * f_loc(iVar,ic-2,jc,kc) &
-                        &- BC1(4) * f_loc(iVar,ic-3,jc,kc) &
-                        &- BC1(5) * f_loc(iVar,ic-4,jc,kc)
-      enddo
-
-      ic = nx_local-1
-      do iVar = 1, NumVar
-      df(iVar,ic,jc,kc) =- BC2(1) * f_loc(iVar,ic+1,jc,kc) &
-                        &- BC2(2) * f_loc(iVar,ic  ,jc,kc) &
-                        &- BC2(3) * f_loc(iVar,ic-1,jc,kc) &
-                        &- BC2(4) * f_loc(iVar,ic-2,jc,kc) &
-                        &- BC2(5) * f_loc(iVar,ic-3,jc,kc)
-      enddo
-
-      ic = nx_local-2
-      do iVar = 1, NumVar                                
-      df(iVar,ic,jc,kc) =- BC3(1) * f_loc(iVar,ic+2,jc,kc) &
-                        &- BC3(2) * f_loc(iVar,ic+1,jc,kc) &
-                        &- BC3(3) * f_loc(iVar,ic  ,jc,kc) &
-                        &- BC3(4) * f_loc(iVar,ic-1,jc,kc) &
-                        &- BC3(5) * f_loc(iVar,ic-2,jc,kc)
-      enddo
-     enddo 
-    enddo
-   endif
-  
-   
+   call xi_planes(df(:,:,:,1:nz_local),f_loc(:,:,:,1:nz_local),CO_FD_Dowind,nz_local)
 end subroutine Cal_Deri_Dxi_5th_do_numvar
 
 ! Xi direction normal derivatives f(:,:,:) 
@@ -646,17 +516,19 @@ end subroutine centered_x_slab
 !end subroutine Cal_Deri_Dxi_5th_do
 
 ! Eta direction normal derivatives f(:,:,:,:)
-subroutine Cal_Deri_Deta_5th_up_numvar(df,f_loc)
+! Same physical stencil for a whole field or a contiguous slab. No k halo here.
+subroutine eta_planes(df,f_loc,c,nk)
    implicit none
-   real( kind = rk ), intent(in)::f_loc(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
-   real( kind = rk ), intent(out)::  df(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
+   integer(ik),intent(in)::nk
+   real(rk),intent(in)::c(-3:3)
+   real( kind = rk ), intent(in)::f_loc(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1:nk)
+   real( kind = rk ), intent(inout)::  df(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1:nk)
    
    integer( kind = ik )::ic,jc,kc,iVar 
 
-   call zero_derivative_halo(df)
-   call stencil_eta_row(df,f_loc,CO_FD_Upwind)
+   call stencil_eta_row(df,f_loc,c,nk)
 
-    do kc = 1,nz_local
+    do kc = 1,nk
      do ic = 1,nx_local
       jc = 1
       do iVar = 1, NumVar
@@ -686,7 +558,7 @@ subroutine Cal_Deri_Deta_5th_up_numvar(df,f_loc)
      enddo 
     enddo
 
-    do kc = 1,nz_local
+    do kc = 1,nk
      do ic = 1,nx_local
       jc = Ny
       do iVar = 1, NumVar
@@ -716,6 +588,15 @@ subroutine Cal_Deri_Deta_5th_up_numvar(df,f_loc)
       enddo
      enddo 
     enddo
+end subroutine eta_planes
+
+subroutine Cal_Deri_Deta_5th_up_numvar(df,f_loc)
+   implicit none
+   real( kind = rk ), intent(in)::f_loc(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
+   real( kind = rk ), intent(out)::  df(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
+
+   call zero_derivative_halo(df)
+   call eta_planes(df(:,:,:,1:nz_local),f_loc(:,:,:,1:nz_local),CO_FD_Upwind,nz_local)
 end subroutine Cal_Deri_Deta_5th_up_numvar
 
 subroutine Cal_Deri_Deta_5th_ce_numvar(df,f_loc)
@@ -723,71 +604,8 @@ subroutine Cal_Deri_Deta_5th_ce_numvar(df,f_loc)
    real( kind = rk ), intent(in)::f_loc(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
    real( kind = rk ), intent(out)::  df(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
    
-   integer( kind = ik )::ic,jc,kc,iVar 
-
    call zero_derivative_halo(df)
-   call stencil_eta_row(df,f_loc,CO_FD_Center)
-
-    do kc = 1,nz_local
-     do ic = 1,nx_local
-      jc = 1
-      do iVar = 1, NumVar
-      df(iVar,ic,jc,kc) = BC1(1) * f_loc(iVar,ic,jc  ,kc) &
-                       &+ BC1(2) * f_loc(iVar,ic,jc+1,kc) &
-                       &+ BC1(3) * f_loc(iVar,ic,jc+2,kc) &
-                       &+ BC1(4) * f_loc(iVar,ic,jc+3,kc) &
-                       &+ BC1(5) * f_loc(iVar,ic,jc+4,kc)
-      enddo 
-      jc = 2
-      do iVar = 1, NumVar
-      df(iVar,ic,jc,kc) = BC2(1) * f_loc(iVar,ic,jc-1,kc) &
-                       &+ BC2(2) * f_loc(iVar,ic,jc  ,kc) &
-                       &+ BC2(3) * f_loc(iVar,ic,jc+1,kc) &
-                       &+ BC2(4) * f_loc(iVar,ic,jc+2,kc) &
-                       &+ BC2(5) * f_loc(iVar,ic,jc+3,kc)
-      enddo
-
-      jc = 3
-      do iVar = 1, NumVar                                
-      df(iVar,ic,jc,kc) = BC3(1) * f_loc(iVar,ic,jc-2,kc) &
-                       &+ BC3(2) * f_loc(iVar,ic,jc-1,kc) &
-                       &+ BC3(3) * f_loc(iVar,ic,jc  ,kc) &
-                       &+ BC3(4) * f_loc(iVar,ic,jc+1,kc) &
-                       &+ BC3(5) * f_loc(iVar,ic,jc+2,kc)
-      enddo
-     enddo 
-    enddo
-
-    do kc = 1,nz_local
-     do ic = 1,nx_local
-      jc = Ny
-      do iVar = 1, NumVar
-      df(iVar,ic,jc,kc) =- BC1(1) * f_loc(iVar,ic,jc  ,kc) &
-                        &- BC1(2) * f_loc(iVar,ic,jc-1,kc) &
-                        &- BC1(3) * f_loc(iVar,ic,jc-2,kc) &
-                        &- BC1(4) * f_loc(iVar,ic,jc-3,kc) &
-                        &- BC1(5) * f_loc(iVar,ic,jc-4,kc)
-      enddo
-
-      jc = Ny - 1
-      do iVar = 1, NumVar
-      df(iVar,ic,jc,kc) =- BC2(1) * f_loc(iVar,ic,jc+1,kc) &
-                        &- BC2(2) * f_loc(iVar,ic,jc  ,kc) &
-                        &- BC2(3) * f_loc(iVar,ic,jc-1,kc) &
-                        &- BC2(4) * f_loc(iVar,ic,jc-2,kc) &
-                        &- BC2(5) * f_loc(iVar,ic,jc-3,kc)
-      enddo
-
-      jc = Ny - 2
-      do iVar = 1, NumVar                                
-      df(iVar,ic,jc,kc) = -BC3(1) * f_loc(iVar,ic,jc+2,kc) &
-                        &- BC3(2) * f_loc(iVar,ic,jc+1,kc) &
-                        &- BC3(3) * f_loc(iVar,ic,jc  ,kc) &
-                        &- BC3(4) * f_loc(iVar,ic,jc-1,kc) &
-                        &- BC3(5) * f_loc(iVar,ic,jc-2,kc)
-      enddo
-     enddo 
-    enddo
+   call eta_planes(df(:,:,:,1:nz_local),f_loc(:,:,:,1:nz_local),CO_FD_Center,nz_local)
 end subroutine Cal_Deri_Deta_5th_ce_numvar
 
 subroutine Cal_Deri_Deta_5th_do_numvar(df,f_loc)
@@ -795,71 +613,8 @@ subroutine Cal_Deri_Deta_5th_do_numvar(df,f_loc)
    real( kind = rk ), intent(in)::f_loc(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
    real( kind = rk ), intent(out)::  df(1:NumVar,1-overLap:nx_local+overLap,1:Ny,1-overLap:nz_local+overLap)
    
-   integer( kind = ik )::ic,jc,kc,iVar 
-
    call zero_derivative_halo(df)
-   call stencil_eta_row(df,f_loc,CO_FD_Dowind)
-
-    do kc = 1,nz_local
-     do ic = 1,nx_local
-      jc = 1
-      do iVar = 1, NumVar
-      df(iVar,ic,jc,kc) = BC1(1) * f_loc(iVar,ic,jc  ,kc) &
-                       &+ BC1(2) * f_loc(iVar,ic,jc+1,kc) &
-                       &+ BC1(3) * f_loc(iVar,ic,jc+2,kc) &
-                       &+ BC1(4) * f_loc(iVar,ic,jc+3,kc) &
-                       &+ BC1(5) * f_loc(iVar,ic,jc+4,kc)
-      enddo 
-      jc = 2
-      do iVar = 1, NumVar
-      df(iVar,ic,jc,kc) = BC2(1) * f_loc(iVar,ic,jc-1,kc) &
-                       &+ BC2(2) * f_loc(iVar,ic,jc  ,kc) &
-                       &+ BC2(3) * f_loc(iVar,ic,jc+1,kc) &
-                       &+ BC2(4) * f_loc(iVar,ic,jc+2,kc) &
-                       &+ BC2(5) * f_loc(iVar,ic,jc+3,kc)
-      enddo
-
-      jc = 3
-      do iVar = 1, NumVar                                
-      df(iVar,ic,jc,kc) = BC3(1) * f_loc(iVar,ic,jc-2,kc) &
-                       &+ BC3(2) * f_loc(iVar,ic,jc-1,kc) &
-                       &+ BC3(3) * f_loc(iVar,ic,jc  ,kc) &
-                       &+ BC3(4) * f_loc(iVar,ic,jc+1,kc) &
-                       &+ BC3(5) * f_loc(iVar,ic,jc+2,kc)
-      enddo
-     enddo 
-    enddo
-
-    do kc = 1,nz_local
-     do ic = 1,nx_local
-      jc = Ny
-      do iVar = 1, NumVar
-      df(iVar,ic,jc,kc) =- BC1(1) * f_loc(iVar,ic,jc  ,kc) &
-                        &- BC1(2) * f_loc(iVar,ic,jc-1,kc) &
-                        &- BC1(3) * f_loc(iVar,ic,jc-2,kc) &
-                        &- BC1(4) * f_loc(iVar,ic,jc-3,kc) &
-                        &- BC1(5) * f_loc(iVar,ic,jc-4,kc)
-      enddo
-
-      jc = Ny - 1
-      do iVar = 1, NumVar
-      df(iVar,ic,jc,kc) =- BC2(1) * f_loc(iVar,ic,jc+1,kc) &
-                        &- BC2(2) * f_loc(iVar,ic,jc  ,kc) &
-                        &- BC2(3) * f_loc(iVar,ic,jc-1,kc) &
-                        &- BC2(4) * f_loc(iVar,ic,jc-2,kc) &
-                        &- BC2(5) * f_loc(iVar,ic,jc-3,kc)
-      enddo
-
-      jc = Ny - 2
-      do iVar = 1, NumVar                                
-      df(iVar,ic,jc,kc) = -BC3(1) * f_loc(iVar,ic,jc+2,kc) &
-                        &- BC3(2) * f_loc(iVar,ic,jc+1,kc) &
-                        &- BC3(3) * f_loc(iVar,ic,jc  ,kc) &
-                        &- BC3(4) * f_loc(iVar,ic,jc-1,kc) &
-                        &- BC3(5) * f_loc(iVar,ic,jc-2,kc)
-      enddo
-     enddo 
-    enddo
+   call eta_planes(df(:,:,:,1:nz_local),f_loc(:,:,:,1:nz_local),CO_FD_Dowind,nz_local)
 end subroutine Cal_Deri_Deta_5th_do_numvar
 
 ! Eta direction normal derivatives f(:,:,:)
@@ -1363,7 +1118,7 @@ subroutine Cal_Deri_Dzeta_5th_up_per_numvar(df,f_loc)
    integer( kind = ik )::ic,jc,kc,iVar 
 
    call zero_derivative_halo(df)
-   call stencil_zeta_row(df,f_loc,CO_FD_Upwind)
+   call zeta_planes(df(:,:,:,1:nz_local),f_loc,CO_FD_Upwind,nz_local)
 end subroutine Cal_Deri_Dzeta_5th_up_per_numvar
 
 subroutine Cal_Deri_Dzeta_5th_ce_per_numvar(df,f_loc)
@@ -1374,7 +1129,7 @@ subroutine Cal_Deri_Dzeta_5th_ce_per_numvar(df,f_loc)
    integer( kind = ik )::ic,jc,kc,iVar 
 
    call zero_derivative_halo(df)
-   call stencil_zeta_row(df,f_loc,CO_FD_Center)
+   call zeta_planes(df(:,:,:,1:nz_local),f_loc,CO_FD_Center,nz_local)
 end subroutine Cal_Deri_Dzeta_5th_ce_per_numvar
 
 !subroutine cal_deri_dzeta_5th_ce_numvar(df,f_loc)
@@ -1478,7 +1233,7 @@ subroutine Cal_Deri_Dzeta_5th_do_per_numvar(df,f_loc)
    integer( kind = ik )::ic,jc,kc,iVar 
 
    call zero_derivative_halo(df)
-   call stencil_zeta_row(df,f_loc,CO_FD_Dowind)
+   call zeta_planes(df(:,:,:,1:nz_local),f_loc,CO_FD_Dowind,nz_local)
 end subroutine Cal_Deri_Dzeta_5th_do_per_numvar
 
 ! Zeta direction periodic derivatives f(:,:,:)

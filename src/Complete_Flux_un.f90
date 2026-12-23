@@ -10,6 +10,8 @@ subroutine sf_coupled_primal(ucons_in,shockh,shockv,rho_free,u_free,v_free, &
  &scheme,twall,r,shockac,shocknormalx,shocknormaly, &
  &shocknormalz,shockxtau,ucons0,publish,geometry_ready,surfaces_ready)
 use FD5_Order,only:centered_x_slab,centered_y_slab,centered_z_slab
+use FD5_Order,only:xi_planes,eta_planes,zeta_planes,CO_FD_Upwind,CO_FD_Dowind,CO_FD_Center
+use FD1st_order,only:zero_derivative_halo
 use SF_CFD_Global,only:Select_Scheme
 use sf_chain_metrics,only:use_gcl,sf_chain_geometry
 use MPI_Global,only:exchange_boundary_z_numvar,npz0,rk_x_mode,begin_x_numvar,finish_x_numvar
@@ -83,6 +85,8 @@ logical,intent(in)::publish,geometry_ready,surfaces_ready
     real(8),intent(out):: shockxtau(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
     logical :: thin_rhs,plane_grad
     integer :: kg
+    real(8) :: raw_f(5),raw_g(5),raw_h(5),hat_f(5),hat_g(5),hat_h(5)
+    real(8) :: speed_xi,speed_eta,speed_zeta
     integer :: pad,req_x(4)
     real(8),allocatable :: outdxi(:,:,:,:)
     logical :: cache_dplur
@@ -134,7 +138,7 @@ logical,intent(in)::publish,geometry_ready,surfaces_ready
              .and.npz0==1.and.pxcount>1.and.global_nx>=5*pxcount
     ucons0=ucons_in
 ! Only halo points of the caller-owned shock fields are updated.
-    r=0.d0
+    call zero_derivative_halo(r)
     shockac=0.d0
 if(.not.surfaces_ready)then
     call sf_halo_surface(shockh,nx_local,nz_local,overlap,1)
@@ -328,6 +332,7 @@ endif
       wallnormalx,wallnormaly,wallnormalz,rho_free,u_free,v_free,w_free,p_free, &
       nx_local,ny_local,nz_local,overlap,gamma,mach_ref,twall,model,px,pxcount,scheme)
     call sf_halo_vector(ucons0,nx_local,ny_local,nz_local,overlap,1)
+    plane_grad=Select_Kind_Solver==RK4_Methods.and.model==1.and.Select_Scheme==5
     ! Primitive variables and physical fluxes are also needed at the shock.
     lf_sigma(1:3,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap) => stage_work(:,:,:,1:3)
     do k=1-overlap, nz_local+overlap
@@ -343,53 +348,60 @@ endif
                  t(i,j,k) = gamma * mach_ref * mach_ref * p(i,j,k) / rho(i,j,k)
                 if(thin_rhs.and.(i<1.or.i>nx_local.or.k<1.or.k>nz_local))cycle
                 cs(i,j,k) = sqrt(gamma * p(i,j,k) / rho(i,j,k))
-                bigu_xi(i,j,k) = u(i,j,k)*  dxidx(i,j,k) &
+                speed_xi = u(i,j,k)*  dxidx(i,j,k) &
                               &+ v(i,j,k)*  dxidy(i,j,k) &
                               &+ w(i,j,k)*  dxidz(i,j,k) + dxidt(i,j,k)
-               bigu_eta(i,j,k) = u(i,j,k)* detadx(i,j,k) &
+               speed_eta = u(i,j,k)* detadx(i,j,k) &
                               &+ v(i,j,k)* detady(i,j,k) &
                               &+ w(i,j,k)* detadz(i,j,k) + detadt(i,j,k)
-              bigu_zeta(i,j,k) = u(i,j,k)* dzetadx(i,j,k) &
+              speed_zeta = u(i,j,k)* dzetadx(i,j,k) &
                               &+ v(i,j,k)* dzetady(i,j,k) &
                               &+ w(i,j,k)* dzetadz(i,j,k) + dzetadt(i,j,k)
                 
-if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
-               call utoflux_cpg3d1(rho(i,j,k),u(i,j,k),v(i,j,k),w(i,j,k),p(i,j,k),&
-                                  &invf(1:5,i,j,k),invg(1:5,i,j,k),invh(1:5,i,j,k),gamma)
-
+               if(publish)then
+                 bigu_xi(i,j,k)=speed_xi
+                 bigu_eta(i,j,k)=speed_eta
+                 bigu_zeta(i,j,k)=speed_zeta
+               endif
+               if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
                 cs_xi   = cs(i,j,k) * nablaxi(i,j,k)
                 cs_eta  = cs(i,j,k) * nablaeta(i,j,k)
                 cs_zeta = cs(i,j,k) * nablazeta(i,j,k)
                 
-                sigma_xi  =(sqrt( bigu_xi(i,j,k)*  bigu_xi(i,j,k) &
+                sigma_xi  =(sqrt( speed_xi*  speed_xi &
                       &+ laxfrismall * laxfrismall * cs_xi  *  cs_xi) + cs_xi)/jaco(i,j,k);
                 
-                sigma_eta =(sqrt( bigu_eta(i,j,k)* bigu_eta(i,j,k) &
+                sigma_eta =(sqrt( speed_eta* speed_eta &
                       &+ laxfrismall * laxfrismall * cs_eta * cs_eta) + cs_eta)/jaco(i,j,k);
 
-                sigma_zeta=(sqrt(bigu_zeta(i,j,k)*bigu_zeta(i,j,k) &
+                sigma_zeta=(sqrt(speed_zeta*speed_zeta &
                       &+ laxfrismall * laxfrismall * cs_zeta*cs_zeta) + cs_zeta)/jaco(i,j,k);
                               
                lf_sigma(1,i,j,k)=sigma_xi
                lf_sigma(2,i,j,k)=sigma_eta
                lf_sigma(3,i,j,k)=sigma_zeta
-               do l=1,5
-                   invfhat(l,i,j,k) = (invf(l,i,j,k) * dxidx(i,j,k) + &
-                                       invg(l,i,j,k) * dxidy(i,j,k) + &
-                                       invh(l,i,j,k) * dxidz(i,j,k) + &
-                                     ucons0(l,i,j,k) * dxidt(i,j,k))/ jaco(i,j,k)
-                   
-                   invghat(l,i,j,k) = (invf(l,i,j,k) * detadx(i,j,k) + &
-                                       invg(l,i,j,k) * detady(i,j,k) + &
-                                       invh(l,i,j,k) * detadz(i,j,k) + &
-                                     ucons0(l,i,j,k) * detadt(i,j,k))/jaco(i,j,k)
-                   
-                   invhhat(l,i,j,k) = (invf(l,i,j,k) * dzetadx(i,j,k) + &
-                                       invg(l,i,j,k) * dzetady(i,j,k) + &
-                                       invh(l,i,j,k) * dzetadz(i,j,k) + &
-                                     ucons0(l,i,j,k) * dzetadt(i,j,k))/jaco(i,j,k)
-                   
-               enddo
+               if(.not.plane_grad)then
+                 call utoflux_cpg3d1(rho(i,j,k),u(i,j,k),v(i,j,k),w(i,j,k),p(i,j,k),&
+                                    &invf(1:5,i,j,k),invg(1:5,i,j,k),invh(1:5,i,j,k),gamma)
+
+                 do l=1,5
+                     invfhat(l,i,j,k) = (invf(l,i,j,k) * dxidx(i,j,k) + &
+                                         invg(l,i,j,k) * dxidy(i,j,k) + &
+                                         invh(l,i,j,k) * dxidz(i,j,k) + &
+                                       ucons0(l,i,j,k) * dxidt(i,j,k))/ jaco(i,j,k)
+
+                     invghat(l,i,j,k) = (invf(l,i,j,k) * detadx(i,j,k) + &
+                                         invg(l,i,j,k) * detady(i,j,k) + &
+                                         invh(l,i,j,k) * detadz(i,j,k) + &
+                                       ucons0(l,i,j,k) * detadt(i,j,k))/jaco(i,j,k)
+
+                     invhhat(l,i,j,k) = (invf(l,i,j,k) * dzetadx(i,j,k) + &
+                                         invg(l,i,j,k) * dzetady(i,j,k) + &
+                                         invh(l,i,j,k) * dzetadz(i,j,k) + &
+                                       ucons0(l,i,j,k) * dzetadt(i,j,k))/jaco(i,j,k)
+
+                 enddo
+               endif
             enddo
         enddo
     enddo
@@ -404,20 +416,68 @@ if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
     hp(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap) => stage_work(:,:,:,16:20)
     hm(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap) => stage_work(:,:,:,21:25)
     ! Spatially frozen smooth LF bound; constants have identically zero dissipation.
-    do k=1,nz_local
-    do j=1,ny_local
-    do i=1,nx_local
-      fp(:,i,j,k)=.5d0*(invfhat(:,i,j,k)+lf_alpha(1)*ucons0(:,i,j,k))
-      fm(:,i,j,k)=.5d0*(invfhat(:,i,j,k)-lf_alpha(1)*ucons0(:,i,j,k))
-      sigma_eta=lf_alpha(2)*sign(1.d0,jaco(i,j,k))
-      sigma_zeta=lf_alpha(3)*sign(1.d0,jaco(i,j,k))
-      gp(:,i,j,k)=.5d0*(invghat(:,i,j,k)+sigma_eta*ucons0(:,i,j,k))
-      gm(:,i,j,k)=.5d0*(invghat(:,i,j,k)-sigma_eta*ucons0(:,i,j,k))
-      hp(:,i,j,k)=.5d0*(invhhat(:,i,j,k)+sigma_zeta*ucons0(:,i,j,k))
-      hm(:,i,j,k)=.5d0*(invhhat(:,i,j,k)-sigma_zeta*ucons0(:,i,j,k))
-    enddo
-    enddo
-    enddo
+    if(plane_grad)then
+      ! LF bounds are global. Form physical and metric fluxes after the reductions,
+      ! so the interior fluxes go straight into the split stencils.
+      do k=1,nz_local
+        do j=1,ny_local
+          do i=1,nx_local
+            call utoflux_cpg3d1(rho(i,j,k),u(i,j,k),v(i,j,k),w(i,j,k),p(i,j,k),&
+                               &raw_f,raw_g,raw_h,gamma)
+
+            ! Only the shock and streamwise boundary closures need these vectors later.
+            if(j==ny_local.or.i==1.or.i==nx_local)then
+              invf(:,i,j,k)=raw_f
+              invg(:,i,j,k)=raw_g
+              invh(:,i,j,k)=raw_h
+            endif
+            do l=1,5
+                hat_f(l) = (raw_f(l) * dxidx(i,j,k) + &
+                                    raw_g(l) * dxidy(i,j,k) + &
+                                    raw_h(l) * dxidz(i,j,k) + &
+                                  ucons0(l,i,j,k) * dxidt(i,j,k))/ jaco(i,j,k)
+
+                hat_g(l) = (raw_f(l) * detadx(i,j,k) + &
+                                    raw_g(l) * detady(i,j,k) + &
+                                    raw_h(l) * detadz(i,j,k) + &
+                                  ucons0(l,i,j,k) * detadt(i,j,k))/jaco(i,j,k)
+
+                hat_h(l) = (raw_f(l) * dzetadx(i,j,k) + &
+                                    raw_g(l) * dzetady(i,j,k) + &
+                                    raw_h(l) * dzetadz(i,j,k) + &
+                                  ucons0(l,i,j,k) * dzetadt(i,j,k))/jaco(i,j,k)
+
+            enddo
+            fp(:,i,j,k)=.5d0*(hat_f+lf_alpha(1)*ucons0(:,i,j,k))
+            fm(:,i,j,k)=.5d0*(hat_f-lf_alpha(1)*ucons0(:,i,j,k))
+            sigma_eta=lf_alpha(2)*sign(1.d0,jaco(i,j,k))
+            sigma_zeta=lf_alpha(3)*sign(1.d0,jaco(i,j,k))
+            gp(:,i,j,1)=.5d0*(hat_g+sigma_eta*ucons0(:,i,j,k))
+            gm(:,i,j,1)=.5d0*(hat_g-sigma_eta*ucons0(:,i,j,k))
+            hp(:,i,j,k)=.5d0*(hat_h+sigma_zeta*ucons0(:,i,j,k))
+            hm(:,i,j,k)=.5d0*(hat_h-sigma_zeta*ucons0(:,i,j,k))
+          enddo
+        enddo
+        ! The Hhat storage and the pending RHS are free for the eta derivatives.
+        call eta_planes(invhhat(:,:,:,k:k),gp(:,:,:,1:1),CO_FD_Upwind,1)
+        call eta_planes(r(:,:,:,k:k),gm(:,:,:,1:1),CO_FD_Dowind,1)
+      enddo
+    else
+      do k=1,nz_local
+        do j=1,ny_local
+          do i=1,nx_local
+            fp(:,i,j,k)=.5d0*(invfhat(:,i,j,k)+lf_alpha(1)*ucons0(:,i,j,k))
+            fm(:,i,j,k)=.5d0*(invfhat(:,i,j,k)-lf_alpha(1)*ucons0(:,i,j,k))
+            sigma_eta=lf_alpha(2)*sign(1.d0,jaco(i,j,k))
+            sigma_zeta=lf_alpha(3)*sign(1.d0,jaco(i,j,k))
+            gp(:,i,j,k)=.5d0*(invghat(:,i,j,k)+sigma_eta*ucons0(:,i,j,k))
+            gm(:,i,j,k)=.5d0*(invghat(:,i,j,k)-sigma_eta*ucons0(:,i,j,k))
+            hp(:,i,j,k)=.5d0*(invhhat(:,i,j,k)+sigma_zeta*ucons0(:,i,j,k))
+            hm(:,i,j,k)=.5d0*(invhhat(:,i,j,k)-sigma_zeta*ucons0(:,i,j,k))
+          enddo
+        enddo
+      enddo
+    endif
     call exchange_boundary_z_numvar(hp,faces_only=.true.)
     call exchange_boundary_z_numvar(hm,faces_only=.true.)
     ! Recycle after the last read. Stencils write physical points only.
@@ -427,7 +487,7 @@ if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
     if(thin_rhs.and.rk_x_mode==2)then
       ! Neither independent derivative touches the pending exchange buffers.
       call begin_x_numvar(fp,req_x)
-      call sf_up_y(gpdeta,gp,nx_local,ny_local,nz_local,overlap)
+      if(.not.plane_grad)call sf_up_y(gpdeta,gp,nx_local,ny_local,nz_local,overlap)
       call finish_x_numvar(fp,req_x)
       call begin_x_numvar(fm,req_x)
       call sf_up_x(fpdxi,fp,nx_local,ny_local,nz_local,overlap)
@@ -436,22 +496,24 @@ if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
       call sf_halo_x_vector(fp,nx_local,ny_local,nz_local,overlap,1)
       call sf_halo_x_vector(fm,nx_local,ny_local,nz_local,overlap,1)
       call sf_up_x(fpdxi,fp,nx_local,ny_local,nz_local,overlap)
-      call sf_up_y(gpdeta,gp,nx_local,ny_local,nz_local,overlap)
+      if(.not.plane_grad)call sf_up_y(gpdeta,gp,nx_local,ny_local,nz_local,overlap)
     endif
     call sf_down_x(fmdxi,fm,nx_local,ny_local,nz_local,overlap)
-    gmdeta => fp
-    nullify(fp)
-    call sf_down_y(gmdeta,gm,nx_local,ny_local,nz_local,overlap)
-    
-    hpdzeta => fm
-    nullify(fm)
-    call sf_up_z(hpdzeta,hp,nx_local,ny_local,nz_local,overlap)
-    hmdzeta => gp
-    nullify(gp)
-    call sf_down_z(hmdzeta,hm,nx_local,ny_local,nz_local,overlap)
-    
-    
-    nullify(hp, hm)
+    if(.not.plane_grad)then
+      gmdeta => fp
+      nullify(fp)
+      call sf_down_y(gmdeta,gm,nx_local,ny_local,nz_local,overlap)
+
+      hpdzeta => fm
+      nullify(fm)
+      call sf_up_z(hpdzeta,hp,nx_local,ny_local,nz_local,overlap)
+      hmdzeta => gp
+      nullify(gp)
+      call sf_down_z(hmdzeta,hm,nx_local,ny_local,nz_local,overlap)
+
+
+      nullify(hp, hm)
+    endif
     call move_alloc(gm, outdxi)
     call sf_outlet(ucons0,rho,u,v,w,p,cs,jaco,invf,invg,invh, &
       dxidx,dxidy,dxidz,dxidt,fpdxi,fmdxi,nx_local,ny_local,nz_local,overlap, &
@@ -466,16 +528,29 @@ if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
     endif
     call move_alloc(outdxi, invflux)
     ! No stencil consumes the padding of these derivatives.
-    do k=1,nz_local
-      do j=1,ny_local
-        invflux(:,1:nx_local,j,k) = fpdxi(:,1:nx_local,j,k) + gpdeta(:,1:nx_local,j,k) + &
-            hpdzeta(:,1:nx_local,j,k) + fmdxi(:,1:nx_local,j,k) + gmdeta(:,1:nx_local,j,k) + hmdzeta(:,1:nx_local,j,k)
+    if(plane_grad)then
+      ! The xi splits are dead after Dxi. Reuse a plane of each for Dzeta.
+      do k=1,nz_local
+        call zeta_planes(fp(:,:,:,1:1),hp(:,:,:,k-overlap:k+overlap),CO_FD_Upwind,1)
+        call zeta_planes(fm(:,:,:,1:1),hm(:,:,:,k-overlap:k+overlap),CO_FD_Dowind,1)
+        do j=1,ny_local
+          invflux(:,1:nx_local,j,k) = fpdxi(:,1:nx_local,j,k) + gpdeta(:,1:nx_local,j,k) + &
+              fp(:,1:nx_local,j,1) + fmdxi(:,1:nx_local,j,k) + r(:,1:nx_local,j,k) + fm(:,1:nx_local,j,1)
+        enddo
       enddo
-    enddo
+      nullify(fp,fm,gp,hp,hm)
+    else
+      do k=1,nz_local
+        do j=1,ny_local
+          invflux(:,1:nx_local,j,k) = fpdxi(:,1:nx_local,j,k) + gpdeta(:,1:nx_local,j,k) + &
+              hpdzeta(:,1:nx_local,j,k) + fmdxi(:,1:nx_local,j,k) + gmdeta(:,1:nx_local,j,k) + hmdzeta(:,1:nx_local,j,k)
+        enddo
+      enddo
 
-    
-    ! Keep the six-term inviscid sum in its original order before recycling.
-    nullify(gmdeta, hpdzeta, hmdzeta)
+
+      ! Keep the six-term inviscid sum in its original order before recycling.
+      nullify(gmdeta, hpdzeta, hmdzeta)
+    endif
     call move_alloc(fpdxi, visfhat)
     call move_alloc(fmdxi, visghat)
     call move_alloc(gpdeta, vishhat)
@@ -494,7 +569,6 @@ if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
     mu(1-overlap:,1:,1-overlap:) => stage_work(:,:,:,13)
     if(.not.thin_rhs)mu = 0.d0
     ! Consume all twelve derivatives before reusing their first physical plane.
-    plane_grad=Select_Kind_Solver==RK4_Methods.and.model==1.and.Select_Scheme==5.and.npz0==1
     if(.not.plane_grad)then
     call sf_grad_x(udxi,u,nx_local,ny_local,nz_local,overlap)
     call sf_grad_x(vdxi,v,nx_local,ny_local,nz_local,overlap)
@@ -658,14 +732,14 @@ if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
             g_h_im(:,i,j,k)=invh(:,i,j,k)-vish
         endif
               visfhat(1,i,j,k) = 0.d0
-              visghat(1,i,j,k) = 0.d0
+              visghat(1,i,j,kg) = 0.d0
               vishhat(1,i,j,k) = 0.d0
               do l = 2,5
                visfhat(l,i,j,k) =(visf(l)*  dxidx(i,j,k) +&
                                   visg(l)*  dxidy(i,j,k) +&
                                   vish(l)*  dxidz(i,j,k))/jaco(i,j,k);
 
-               visghat(l,i,j,k) =(visf(l)* detadx(i,j,k) +&
+               visghat(l,i,j,kg) =(visf(l)* detadx(i,j,k) +&
                                   visg(l)* detady(i,j,k) +&
                                   vish(l)* detadz(i,j,k))/jaco(i,j,k);
 
@@ -675,6 +749,8 @@ if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
               enddo
             enddo
         enddo
+        ! D- has been consumed. Reuse the RHS for the eta viscous derivative.
+        if(plane_grad)call eta_planes(r(:,:,:,k:k),visghat(:,:,:,1:1),CO_FD_Center,1)
      enddo
 
       
@@ -684,25 +760,45 @@ if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
     call sf_halo_x_vector(visfhat,nx_local,ny_local,nz_local,overlap,1)
     call exchange_boundary_z_numvar(vishhat,faces_only=.true.)
     visfhatdxi(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap) => stage_work(:,:,:,1:5)
-     call sf_center_x(visfhatdxi,visfhat,nx_local,ny_local,nz_local,overlap)
-    call move_alloc(visfhat, visghatdeta)
-     call sf_center_y(visghatdeta,visghat,nx_local,ny_local,nz_local,overlap)
-    call move_alloc(visghat, vishhatdzeta)
-     call sf_center_z(vishhatdzeta,vishhat,nx_local,ny_local,nz_local,overlap)
-    call move_alloc(vishhat,invhhat)
-   do k = 1,nz_local
-       do j = 1,ny_local
-         do i = 1,nx_local
-             do l = 1,5
-                 r(l,i,j,k) = (-invflux(l,i,j,k) + (visfhatdxi(l,i,j,k) + visghatdeta(l,i,j,k) + &
-                     vishhatdzeta(l,i,j,k)) - ucons0(l,i,j,k) * invjacodt(i,j,k)) * jaco(i,j,k)
-             enddo
+    if(plane_grad)then
+      ! After the two exchanges, consume each xi/zeta derivative immediately.
+      do k = 1,nz_local
+         call xi_planes(visfhatdxi(:,:,:,1:1),visfhat(:,:,:,k:k),CO_FD_Center,1)
+         call zeta_planes(visghat(:,:,:,1:1),vishhat(:,:,:,k-overlap:k+overlap),CO_FD_Center,1)
+         do j = 1,ny_local
+           do i = 1,nx_local
+               do l = 1,5
+                   r(l,i,j,k) = (-invflux(l,i,j,k) + (visfhatdxi(l,i,j,1) + r(l,i,j,k) + &
+                       visghat(l,i,j,1)) - ucons0(l,i,j,k) * invjacodt(i,j,k)) * jaco(i,j,k)
+               enddo
+           enddo
          enddo
-       enddo
-   enddo
-    nullify(visfhatdxi)
-    call move_alloc(visghatdeta,invfhat)
-    call move_alloc(vishhatdzeta,invghat)
+     enddo
+      nullify(visfhatdxi)
+      call move_alloc(visfhat,invfhat)
+      call move_alloc(visghat,invghat)
+      call move_alloc(vishhat,invhhat)
+    else
+       call sf_center_x(visfhatdxi,visfhat,nx_local,ny_local,nz_local,overlap)
+      call move_alloc(visfhat, visghatdeta)
+       call sf_center_y(visghatdeta,visghat,nx_local,ny_local,nz_local,overlap)
+      call move_alloc(visghat, vishhatdzeta)
+       call sf_center_z(vishhatdzeta,vishhat,nx_local,ny_local,nz_local,overlap)
+      call move_alloc(vishhat,invhhat)
+     do k = 1,nz_local
+         do j = 1,ny_local
+           do i = 1,nx_local
+               do l = 1,5
+                   r(l,i,j,k) = (-invflux(l,i,j,k) + (visfhatdxi(l,i,j,k) + visghatdeta(l,i,j,k) + &
+                       vishhatdzeta(l,i,j,k)) - ucons0(l,i,j,k) * invjacodt(i,j,k)) * jaco(i,j,k)
+               enddo
+           enddo
+         enddo
+     enddo
+      nullify(visfhatdxi)
+      call move_alloc(visghatdeta,invfhat)
+      call move_alloc(vishhatdzeta,invghat)
+    endif
     call move_alloc(invflux,gm)
     l5 = 0.d0
 

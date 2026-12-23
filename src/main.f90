@@ -178,6 +178,7 @@ subroutine LastFit_standard(time_origin,phase_locked)
         call GMRES_iteration(reuse_flux=Iteration>1_ik)
       end select
       if(Steady_Run_Mode==1)then
+        if(mod(Iteration,StepsOutputScreen)==0)call Output_Brief_Information(Iteration,time_origin)
         if(Iteration==10)then
           call MPI_Barrier(MPI_COMM_WORLD,ierr)
           stamp(1)=MPI_Wtime()
