@@ -49,7 +49,7 @@ def plan(ids):
     available=len(idle)+sum(a[3] for a in active.values() if a[2]=='RUNNING')
     eligible={}
     for g,j in ids.items():
-        if j in q and not (dest/g).exists():eligible[g]=identify(q,g,j)
+        if j in q and not (dest/g/'released').exists():eligible[g]=identify(q,g,j)
     selected=choose(available,used,target,eligible)
     print('Intel idle + active tests',available,'other allocated CPUs',used,'largest pending',target,
           'HF50 candidates selected',selected,flush=True)
@@ -109,6 +109,7 @@ def prepare(ids):
     if not selected:
         print('No useful or necessary HF50 interruption. Leaving all existing jobs alone.')
         return
+    check(all(not (dest/g).exists() for g in selected),'Review previous HF50 preparation')
     dest.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=str(dest)) as tmp:
         tmp=P(tmp)
@@ -131,9 +132,12 @@ def prepare(ids):
     q=queue()
     for g,j in held.items():
         check(q[j][:3]==('HF50_'+g,part,'PENDING') and q[j][-1].samefile(dest/g),'Held job mismatch')
+        record=output('scontrol','show','job',j,'-o')
+        check('Priority=0' in record.split() and 'JobState=PENDING' in record.split(),'Restart is not held')
         check(identify(q,g,ids[g])==paths[g],'HF50 job changed')
         saved,files=info[g]
         check(stamp(paths[g],64*nodes[g])==files and checkpoint(paths[g],ids[g])[0]==saved,'Checkpoint changed')
+    if plan(ids)[:2]!=(selected,active):raise ValueError('Queue changed before interruption')
     for g,j in held.items():
         d=identify(queue(),g,ids[g])
         check(d==paths[g] and checkpoint(d,ids[g])[0]==info[g][0] and stamp(d,64*nodes[g])==info[g][1],'Source changed')

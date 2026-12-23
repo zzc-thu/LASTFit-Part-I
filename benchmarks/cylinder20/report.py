@@ -167,8 +167,9 @@ def render(rows):
     methods=['RK4','GMRES','DPLUR']
     done=sum(r['state']=='DONE' for r in rows)
     failed=sum(r['state'] in ('FAIL','LOST','CHECK') for r in rows)
+    submitted=sum(bool(r['job']) for r in rows)
     print('Cylinder20   1201 x 401 x 200   GCL=1    '+time.strftime('%Y-%m-%d %H:%M:%S')+
-          '    DONE %d/%d   STEPS %d/%d   CHECK/FAIL %d'%(done,len(rows),sum(r['step'] for r in rows),20*len(rows),failed))
+          '    DONE %d/%d   STEPS %d/%d   CHECK/FAIL %d'%(done,submitted,sum(r['step'] for r in rows),20*submitted,failed))
     print('JOBID    GROUP               N x PPN  GB/s/P delta%  '+'   '.join('%-30s'%m for m in methods))
     print('                                                     '+'   '.join(['STATE  STEP  LIVE/T10  E10% E4%']*3))
     for g in dict.fromkeys(r['group'] for r in rows):
@@ -184,7 +185,7 @@ def render(rows):
     print('E10 uses same-method 1-core time. E4 uses 2 nodes, 2x2, 4 ranks. Missing baseline: - .  Ctrl+C detaches.')
     for r in rows:
         if r.get('warning'):print(r['case'],r['warning'])
-    print('Submitted cases %d. Unsubmitted %d, including %d high-memory cases.'%(sum(bool(r['job']) for r in rows),sum(not r['job'] for r in rows),sum(r['state']=='HIMEM' for r in rows)))
+    print('Submitted %d/%d. Unsubmitted %d, including %d high-memory cases.'%(submitted,len(rows),len(rows)-submitted,sum(r['state']=='HIMEM' for r in rows)))
     return all(r['state'] in ('DONE','FAIL','CHECK','LOST','READY','HIMEM','DEFER') for r in rows)
 def snapshot(live):
     out.mkdir(exist_ok=True)
