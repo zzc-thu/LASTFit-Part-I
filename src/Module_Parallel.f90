@@ -222,6 +222,35 @@ SUBROUTINE Parallel_Allocate
 
 END SUBROUTINE Parallel_Allocate
 
+! Auto selection is opt-in. The x ends are physical, z is periodic.
+! Rank candidates by total exchanged rows, charging half the additional
+! corner width for a mix of face-only stencils and full halo updates.
+! Weight by the largest local point count to penalize uneven decompositions.
+subroutine choose_regular_layout(nx,nz)
+  use iso_fortran_env, only: int64
+  implicit none
+  integer(ik),intent(in)::nx,nz
+  integer(ik)::px,pz
+  integer(int64)::rows,points
+  real(rk)::score,best
+
+  best=huge(best)
+  do px=1,min(NumProcess,size(I_nn))
+    if(mod(NumProcess,px)/=0)cycle
+    pz=NumProcess/px
+    if(pz>size(K_nn))cycle
+    if(nx/px<2*overlap .or. nz/pz<overlap)cycle
+    rows=int(px-1,int64)*nz
+    if(pz>1)rows=rows+int(pz,int64)*(int(nx,int64)+overlap*px)
+    points=int(1+(nx-1)/px,int64)*(1+(nz-1)/pz)
+    score=real(rows,rk)*real(points,rk)
+    if(score>=best)cycle
+    best=score
+    npx0=px
+    npz0=pz
+  enddo
+end subroutine choose_regular_layout
+
 ! This subroutine is used to split the domain along I and K directions
 ! We obtain the npx and npz id for each process
 ! We also obtain the I_offset and I_nn for each process as well as K_offset and K_nn
@@ -235,6 +264,8 @@ SUBROUTINE Parallel_SplitXZ
     integer( kind = ik ):: npx1,npx2
     integer( kind = ik ):: npz1,npz2
     integer(int64) :: min_points,max_points
+
+  if(ModelType==1 .and. npx0==0 .and. npz0==0)call choose_regular_layout(Nx,Nz)
 
   ! Validate before using npx0 or npz0 in division or array subscripts.
   if(npx0<1 .or. npz0<1 .or. npx0>size(I_nn) .or. npz0>size(K_nn) .or. &
@@ -376,6 +407,79 @@ subroutine exchange_faces(lo,hi,n,send_lo,send_hi,recv_lo,recv_hi)
   call MPI_Sendrecv(send_hi,n,MPI_DOUBLE_PRECISION,hi,8001,recv_lo,n,MPI_DOUBLE_PRECISION,lo,8001, &
                     MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
 end subroutine exchange_faces
+
+! Regular-grid curl. Group the two x input fields or the three x outputs
+! in the existing five-component work buffers. Only physical z planes
+! are needed here; a subsequent full z publication forwards the corners.
+subroutine exchange_metric_x(f,nfield)
+  use SF_CFD_Global,only:nx_local,Ny,nz_local
+  implicit none
+  integer(ik),intent(in)::nfield
+  real(rk),intent(inout)::f(1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap,nfield)
+  integer(ik)::j,k,l,m
+
+  if(npx0==1)return
+  associate(sl=>Temp_Send1_3D_xi_numvar,sh=>Temp_Send2_3D_xi_numvar, &
+            rl=>Temp_Recv1_3D_xi_numvar,rh=>Temp_Recv2_3D_xi_numvar)
+    do l=1,nfield
+      do k=1,nz_local
+        do j=1,Ny
+          m=(((l-1)*nz_local+k-1)*Ny+j-1)*overlap
+          if(ID_XM1/=MPI_PROC_NULL)sl(m+1:m+overlap)=f(1:overlap,j,k,l)
+          if(ID_XP1/=MPI_PROC_NULL)sh(m+1:m+overlap)=f(nx_local-overlap+1:nx_local,j,k,l)
+        enddo
+      enddo
+    enddo
+    call exchange_faces(ID_XM1,ID_XP1,nfield*overlap*Ny*nz_local,sl,sh,rl,rh)
+    do l=1,nfield
+      do k=1,nz_local
+        do j=1,Ny
+          m=(((l-1)*nz_local+k-1)*Ny+j-1)*overlap
+          if(ID_XM1/=MPI_PROC_NULL)f(1-overlap:0,j,k,l)=rl(m+1:m+overlap)
+          if(ID_XP1/=MPI_PROC_NULL)f(nx_local+1:nx_local+overlap,j,k,l)=rh(m+1:m+overlap)
+        enddo
+      enddo
+    enddo
+  end associate
+end subroutine exchange_metric_x
+
+! Only the first two potentials enter a z derivative. Send physical
+! columns together, copying contiguous x rows without the corner strips.
+subroutine exchange_metric_z_inputs(f)
+  use SF_CFD_Global,only:nx_local,Ny,nz_local
+  implicit none
+  real(rk),intent(inout)::f(1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap,2)
+  integer(ik)::j,k,l,m
+
+  if(npz0==1)then
+    do l=1,2
+      call exchange_boundary_z(f(:,:,:,l),faces_only=.true.)
+    enddo
+    return
+  endif
+  associate(sl=>Temp_Send1_3D_zeta_numvar,sh=>Temp_Send2_3D_zeta_numvar, &
+            rl=>Temp_Recv1_3D_zeta_numvar,rh=>Temp_Recv2_3D_zeta_numvar)
+    do l=1,2
+      do k=1,overlap
+        do j=1,Ny
+          m=(((l-1)*overlap+k-1)*Ny+j-1)*nx_local
+          sl(m+1:m+nx_local)=f(1:nx_local,j,k,l)
+          sh(m+1:m+nx_local)=f(1:nx_local,j,nz_local-overlap+k,l)
+        enddo
+      enddo
+    enddo
+    call exchange_faces(ID_ZM1,ID_ZP1,2*overlap*Ny*nx_local,sl,sh,rl,rh)
+    do l=1,2
+      do k=1,overlap
+        do j=1,Ny
+          m=(((l-1)*overlap+k-1)*Ny+j-1)*nx_local
+          f(1:nx_local,j,k-overlap,l)=rl(m+1:m+nx_local)
+          f(1:nx_local,j,nz_local+k,l)=rh(m+1:m+nx_local)
+        enddo
+      enddo
+    enddo
+  end associate
+end subroutine exchange_metric_z_inputs
 
 subroutine exchange_dplur_rates(xrate,zrate)
   use SF_CFD_Global, only:nx_local,ny,nz_local

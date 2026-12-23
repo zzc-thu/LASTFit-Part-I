@@ -877,6 +877,7 @@ end subroutine Singular_Calculate_Jaco_Implicit
 ! Conservative space/time metric primal; Cartesian component x is the volume potential.
 ! All discrete curls use the SAME tensor-product derivative as the flux centre.
 subroutine sf_gcl_geometry(x,y,z,wx,wy,wz,nx,ny,nz,overlap,a,at,volume,volumet,b,dr,need_dr)
+ use SF_CFD_Global, only: modeltype
  implicit none
  integer,intent(in)::nx,ny,nz,overlap
  logical,intent(in)::need_dr
@@ -893,8 +894,13 @@ subroutine sf_gcl_geometry(x,y,z,wx,wy,wz,nx,ny,nz,overlap,a,at,volume,volumet,b
  real(8)::pot(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3),tpot(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), &
       & ct(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), da(1-overlap:nx+overlap,ny,1-overlap:nz+overlap), &
       & dt(1-overlap:nx+overlap,ny,1-overlap:nz+overlap), s(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
- integer::d,p0,coord_mode
- ! Raw coordinates include a possible affine-periodic z component (regular model).
+ integer::d,p0,coord_mode, pad_mode
+ ! For regular extrusion the synchronized shock and wall data supply
+  ! x,y and grid-velocity halos. The curls publish A_x and its time
+  ! derivative, so the pointwise products below also have valid faces.
+  ! Keep the original exchange and pole parity for singular grids.
+  pad_mode=merge(3,2,modeltype==1)
+  ! Raw coordinates include a possible affine-periodic z component (regular model).
  ! With no publication the curl exchanges its own products. The x gradient
  ! is then unused and y,z derivatives are needed only on physical points.
  coord_mode=merge(1,3,need_dr)
@@ -902,8 +908,8 @@ subroutine sf_gcl_geometry(x,y,z,wx,wy,wz,nx,ny,nz,overlap,a,at,volume,volumet,b
    if(need_dr)call sf_metric_grad(dr(:,:,:,1,d),x,d,1,1,nx,ny,nz,overlap)
    call sf_metric_grad(dr(:,:,:,2,d),y,d,1,coord_mode,nx,ny,nz,overlap)
    call sf_metric_grad(dr(:,:,:,3,d),z,d,1,coord_mode,nx,ny,nz,overlap)
-   if(d/=2)call sf_metric_grad(dwy(:,:,:,d),wy,d,1,2,nx,ny,nz,overlap)
-   call sf_metric_grad(dwz(:,:,:,d),wz,d,1,2,nx,ny,nz,overlap)
+   if(d/=2)call sf_metric_grad(dwy(:,:,:,d),wy,d,1,pad_mode,nx,ny,nz,overlap)
+   call sf_metric_grad(dwz(:,:,:,d),wz,d,1,pad_mode,nx,ny,nz,overlap)
  enddo
  ! A_x=curl(y grad z), A_y=-curl(x grad z), A_z=curl(x grad y).
  ! Avoid multiplying by unwrapped z itself, so regular periodic extrusion is valid.
@@ -917,7 +923,7 @@ subroutine sf_gcl_geometry(x,y,z,wx,wy,wz,nx,ny,nz,overlap,a,at,volume,volumet,b
  ! The subtracted discrete gradient restores the correct continuum grid flux.
  s=y*wz
  do d=1,3
-   call sf_metric_grad(da,s,d,1,2,nx,ny,nz,overlap)
+   call sf_metric_grad(da,s,d,1,pad_mode,nx,ny,nz,overlap)
    pot(:,:,:,d)=x*(tpot(:,:,:,d)-da)
  enddo
  call sf_metric_curl(pot,nx,ny,nz,overlap,ct)
@@ -939,9 +945,9 @@ subroutine sf_gcl_geometry(x,y,z,wx,wy,wz,nx,ny,nz,overlap,a,at,volume,volumet,b
    p0=-1
    if(d==1)p0=1
    s=x*a(:,:,:,d,1)
-   call sf_metric_grad(da,s,d,p0,2,nx,ny,nz,overlap)
+   call sf_metric_grad(da,s,d,p0,pad_mode,nx,ny,nz,overlap)
    s=wx*a(:,:,:,d,1)+x*at(:,:,:,d)
-   call sf_metric_grad(dt,s,d,p0,2,nx,ny,nz,overlap)
+   call sf_metric_grad(dt,s,d,p0,pad_mode,nx,ny,nz,overlap)
    volume=volume+da;volumet=volumet+dt
  enddo
  ! Each summand has odd pole parity after differentiation. The same
@@ -956,6 +962,47 @@ end subroutine sf_gcl_geometry
 ! Curl inputs are disposable products. Exchange only the directions
 ! needed by the next stencil, without copying each product into a scratch field.
 subroutine sf_metric_curl(p,nx,ny,nz,overlap,c)
+ use MPI_Global,only:exchange_boundary_z,exchange_metric_x,exchange_metric_z_inputs,npx,npx0
+ use SF_CFD_Global,only:modeltype
+ implicit none
+ integer,intent(in)::nx,ny,nz,overlap
+ real(8),intent(inout)::p(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+ real(8),intent(out)::c(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3)
+ real(8),allocatable::b(:,:,:)
+ integer::g,l
+
+ ! The pole requires component-specific parity and a different exchange order.
+ if(modeltype/=1)then
+   call sf_metric_curl_pole(p,nx,ny,nz,overlap,c)
+   return
+ endif
+ allocate(b(1-overlap:nx+overlap,ny,1-overlap:nz+overlap))
+ call exchange_metric_x(p(:,:,:,2:3),2)
+ call exchange_metric_z_inputs(p(:,:,:,1:2))
+
+ ! Write the first derivative directly to its output. Only interior
+ ! differences are consumed before the joint x and full z publication.
+ call sf_grad_y(c(:,:,:,1),p(:,:,:,3),nx,ny,nz,overlap)
+ call sf_grad_z(b,p(:,:,:,2),nx,ny,nz,overlap)
+ c(1:nx,:,1:nz,1)=c(1:nx,:,1:nz,1)-b(1:nx,:,1:nz)
+ call sf_grad_z(c(:,:,:,2),p(:,:,:,1),nx,ny,nz,overlap)
+ call sf_grad_x(b,p(:,:,:,3),nx,ny,nz,overlap)
+ c(1:nx,:,1:nz,2)=c(1:nx,:,1:nz,2)-b(1:nx,:,1:nz)
+ call sf_grad_x(c(:,:,:,3),p(:,:,:,2),nx,ny,nz,overlap)
+ call sf_grad_y(b,p(:,:,:,1),nx,ny,nz,overlap)
+ c(1:nx,:,1:nz,3)=c(1:nx,:,1:nz,3)-b(1:nx,:,1:nz)
+
+ call exchange_metric_x(c,3)
+ do l=1,3
+   do g=1,overlap
+     if(npx==0)c(1-g,:,1:nz,l)=c(1,:,1:nz,l)
+     if(npx==npx0-1)c(nx+g,:,1:nz,l)=c(nx,:,1:nz,l)
+   enddo
+   call exchange_boundary_z(c(:,:,:,l))
+ enddo
+end subroutine sf_metric_curl
+
+subroutine sf_metric_curl_pole(p,nx,ny,nz,overlap,c)
  use MPI_Global,only:exchange_boundary_z
  implicit none
  integer,intent(in)::nx,ny,nz,overlap
@@ -973,7 +1020,7 @@ subroutine sf_metric_curl(p,nx,ny,nz,overlap,c)
  call sf_grad_y(b,p(:,:,:,1),nx,ny,nz,overlap)
  c(:,:,:,3)=a-b
  call sf_metric_finish(c(:,:,:,3),-1,nx,ny,nz,overlap)
-end subroutine sf_metric_curl
+end subroutine sf_metric_curl_pole
 
 subroutine sf_metric_curl_eta(p,nx,ny,nz,overlap,c)
  use MPI_Global,only:exchange_boundary_z
@@ -997,7 +1044,7 @@ use MPI_Global,only:exchange_boundary_z
  integer,intent(in)::dir,parity,raw,nx,ny,nz,overlap
  real(8),intent(in)::f(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
  real(8),intent(out)::df(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
- real(8)::tmp(1-overlap:nx+overlap,ny,1-overlap:nz+overlap)
+ real(8),allocatable::tmp(:,:,:)
 integer::pout
 ! Bit 0 selects already padded inputs. Bit 1 defers the output halo
 ! until the next product or the completed divergence.
@@ -1006,6 +1053,7 @@ case(1)
     if(btest(raw,0))then
         call sf_grad_x(df,f,nx,ny,nz,overlap)
     else
+        allocate(tmp(1-overlap:nx+overlap,ny,1-overlap:nz+overlap))
         tmp=f
         call sf_halo_x_scalar(tmp,nx,ny,nz,overlap,parity)
         call sf_grad_x(df,tmp,nx,ny,nz,overlap)
@@ -1016,6 +1064,7 @@ case(3)
     if(btest(raw,0))then
         call sf_grad_z(df,f,nx,ny,nz,overlap)
     else
+        allocate(tmp(1-overlap:nx+overlap,ny,1-overlap:nz+overlap))
         tmp=f
         call exchange_boundary_z(tmp,faces_only=.true.)
         call sf_grad_z(df,tmp,nx,ny,nz,overlap)

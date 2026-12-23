@@ -5171,6 +5171,7 @@ END SUBROUTINE SF_PROJECT_GIVEN_NORMAL_D
 SUBROUTINE SF_GCL_GEOMETRY_D(x, xd, y, yd, z, zd, wx, wxd, wy, wyd, wz, &
 & wzd, nx, ny, nz, overlap, a, ad, at, atd, volume, volumed, volumet, &
 & volumetd, b, bd)
+  use SF_CFD_Global, only: modeltype
   IMPLICIT NONE
   INTEGER, INTENT(IN) :: nx, ny, nz, overlap
   REAL*8, INTENT(IN) :: x(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap&
@@ -5200,15 +5201,20 @@ SUBROUTINE SF_GCL_GEOMETRY_D(x, xd, y, yd, z, zd, wx, wxd, wy, wyd, wz, &
   REAL*8 :: potd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), tpotd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap, &
       & 3), ctd(1-overlap:nx+overlap,ny,1-overlap:nz+overlap,3), dad(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), &
       & dtd(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap), sd(1-overlap:nx+overlap, ny, 1-overlap:nz+overlap)
-  INTEGER :: d, p0
+  INTEGER :: d, p0, pad_mode
   EXTERNAL SF_METRIC_GRAD
   EXTERNAL SF_METRIC_GRAD_D
-! Raw coordinates include a possible affine-periodic z component (regular model).
+! For regular extrusion the synchronized shock and wall data supply
+  ! x,y and grid-velocity halos. The curls publish A_x and its time
+  ! derivative, so the pointwise products below also have valid faces.
+  ! Keep the original exchange and pole parity for singular grids.
+  pad_mode=merge(3,2,modeltype==1)
+  ! Raw coordinates include a possible affine-periodic z component (regular model).
   DO d=1,3
     CALL SF_METRIC_GRAD_D(dy(:,:,:,d), dyd(:,:,:,d), y, yd, d, 1, 3, nx, ny, nz, overlap)
     CALL SF_METRIC_GRAD_D(dz(:,:,:,d), dzd(:,:,:,d), z, zd, d, 1, 3, nx, ny, nz, overlap)
-    IF (d /= 2) CALL SF_METRIC_GRAD_D(dwy(:,:,:,d), dwyd(:,:,:,d), wy, wyd, d, 1, 2, nx, ny, nz, overlap)
-    CALL SF_METRIC_GRAD_D(dwz(:,:,:,d), dwzd(:,:,:,d), wz, wzd, d, 1, 2, nx, ny, nz, overlap)
+    IF (d /= 2) CALL SF_METRIC_GRAD_D(dwy(:,:,:,d), dwyd(:,:,:,d), wy, wyd, d, 1, pad_mode, nx, ny, nz, overlap)
+    CALL SF_METRIC_GRAD_D(dwz(:,:,:,d), dwzd(:,:,:,d), wz, wzd, d, 1, pad_mode, nx, ny, nz, overlap)
   END DO
 ! A_x=curl(y grad z), A_y=-curl(x grad z), A_z=curl(x grad y).
 ! Avoid multiplying by unwrapped z itself, so regular periodic extrusion is valid.
@@ -5225,7 +5231,7 @@ SUBROUTINE SF_GCL_GEOMETRY_D(x, xd, y, yd, z, zd, wx, wxd, wy, wyd, wz, &
   sd = wz*yd + y*wzd
   s = y*wz
   DO d=1,3
-    CALL SF_METRIC_GRAD_D(da, dad, s, sd, d, 1, 2, nx, ny, nz, overlap)
+    CALL SF_METRIC_GRAD_D(da, dad, s, sd, d, 1, pad_mode, nx, ny, nz, overlap)
     potd(:,:,:,d) = (tpot(:,:,:,d)-da)*xd + x*(tpotd(:,:,:,d)-dad)
     pot(:,:,:,d) = x*(tpot(:,:,:,d)-da)
   END DO
@@ -5262,10 +5268,10 @@ SUBROUTINE SF_GCL_GEOMETRY_D(x, xd, y, yd, z, zd, wx, wxd, wy, wyd, wz, &
     IF (d .EQ. 1) p0 = 1
     sd = a(:,:,:,d,1)*xd + x*ad(:,:,:,d,1)
     s = x*a(:,:,:,d,1)
-    CALL SF_METRIC_GRAD_D(da, dad, s, sd, d, p0, 2, nx, ny, nz, overlap)
+    CALL SF_METRIC_GRAD_D(da, dad, s, sd, d, p0, pad_mode, nx, ny, nz, overlap)
     sd = a(:,:,:,d,1)*wxd + wx*ad(:,:,:,d,1) + at(:,:,:,d)*xd + x*atd(:,:,:,d)
     s = wx*a(:,:,:,d,1) + x*at(:,:,:,d)
-    CALL SF_METRIC_GRAD_D(dt, dtd, s, sd, d, p0, 2, nx, ny, nz, overlap)
+    CALL SF_METRIC_GRAD_D(dt, dtd, s, sd, d, p0, pad_mode, nx, ny, nz, overlap)
     volumed = volumed + dad
     volume = volume + da
     volumetd = volumetd + dtd
