@@ -35,3 +35,5 @@ Thumbs.db
 *~
 /LastFit1
 /build/
+/LastFit1-avx2
+/build-avx2/

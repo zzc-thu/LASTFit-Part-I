@@ -41,7 +41,7 @@ module Krylov_SubSpace
  real(rk),intent(out)::x(n)
  procedure(matvec_interface),optional::action
  integer,intent(out),optional::status
- real(rk)::q(n,m+1),h(m+1,m),cs(m),sn(m),g(m+1),y(m),r(n),w(n)
+ real(rk)::q(n,m+1),h(m+1,m),cs(m),sn(m),g(m+1),y(m)
  real(rk)::bn,rn,hn,wn,t0,t1,den,target,local_proj(m+1),proj(m+1)
  real(rk)::wscale,global_scale
  integer::restart,k,j,pass,k_used,ier,rank,ist
@@ -56,33 +56,41 @@ module Krylov_SubSpace
    else if(ieee_is_finite(bn))then
      target=tol*bn
      ! x starts at zero. Reuse the verified residual at subsequent restarts.
-     r=b;rn=bn;last_linear_residual=1.d0
+     rn=bn;last_linear_residual=1.d0
      do restart=1,mrn
        h=0.d0;g=0.d0;cs=0.d0;sn=0.d0
-       q(:,1)=r/rn;g(1)=rn;k_used=0
+       ! The old basis is dead after the solution update. Column 1 holds b-Ax on restart.
+       if(restart==1)then
+         q(:,1)=b/rn
+       else
+         q(:,1)=q(:,1)/rn
+       endif
+       g(1)=rn;k_used=0
        do k=1,m
-         call apply(q(:,k),w)
-         ! Combine the scaled norm sum with the first CGS projection.
-         wscale=maxval(abs(w))
-         if(.not.all(ieee_is_finite(w)))wscale=huge(1.d0)
-         call MPI_Allreduce(wscale,global_scale,1,MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ier)
-         local_proj(k+1)=0.d0
-         if(global_scale>0.d0)local_proj(k+1)=sum((w/global_scale)**2)
-         ! CGS2: one collective per pass, retaining reorthogonalization.
-         do pass=1,2
-           do j=1,k
-             local_proj(j)=sum(q(:,j)*w)
+         associate(w=>q(:,k+1))
+           call apply(q(:,k),w)
+           ! Combine the scaled norm sum with the first CGS projection.
+           wscale=maxval(abs(w))
+           if(.not.all(ieee_is_finite(w)))wscale=huge(1.d0)
+           call MPI_Allreduce(wscale,global_scale,1,MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ier)
+           local_proj(k+1)=0.d0
+           if(global_scale>0.d0)local_proj(k+1)=sum((w/global_scale)**2)
+           ! CGS2: one collective per pass, retaining reorthogonalization.
+           do pass=1,2
+             do j=1,k
+               local_proj(j)=sum(q(:,j)*w)
+             enddo
+             call MPI_Allreduce(local_proj,proj,merge(k+1,k,pass==1),MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ier)
+             if(pass==1)wn=global_scale*sqrt(proj(k+1))
+             do j=1,k
+               h(j,k)=h(j,k)+proj(j)
+               w=w-proj(j)*q(:,j)
+             enddo
            enddo
-           call MPI_Allreduce(local_proj,proj,merge(k+1,k,pass==1),MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ier)
-           if(pass==1)wn=global_scale*sqrt(proj(k+1))
-           do j=1,k
-             h(j,k)=h(j,k)+proj(j)
-             w=w-proj(j)*q(:,j)
-           enddo
-         enddo
-         hn=norm_vec(w);h(k+1,k)=hn
-         happy=hn<=128.d0*spacing(1.d0)*max(wn,tiny(1.d0))
-         if(.not.happy)q(:,k+1)=w/hn
+           hn=norm_vec(w);h(k+1,k)=hn
+           happy=hn<=128.d0*spacing(1.d0)*max(wn,tiny(1.d0))
+           if(.not.happy)w=w/hn
+         end associate
          do j=1,k-1
            t0=cs(j)*h(j,k)+sn(j)*h(j+1,k)
            h(j+1,k)=-sn(j)*h(j,k)+cs(j)*h(j+1,k);h(j,k)=t0
@@ -103,8 +111,8 @@ module Krylov_SubSpace
          y(j)=t1/h(j,j)
        enddo
          x=x+matmul(q(:,1:k_used),y(1:k_used))
-       call apply(x,w)
-       r=b-w;rn=norm_vec(r);last_linear_residual=rn/bn
+       call apply(x,q(:,1))
+       q(:,1)=b-q(:,1);rn=norm_vec(q(:,1));last_linear_residual=rn/bn
        if(.not.ieee_is_finite(rn))exit
        if(rn<=target)then
          ist=0;exit

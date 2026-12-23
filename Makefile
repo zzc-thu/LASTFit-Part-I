@@ -7,6 +7,13 @@ SRC_DIR = $(if $(wildcard src/Module_Constant.f90),src,.)
 .DEFAULT_GOAL := all
 .PHONY: all clean
 PROGRAM = LastFit1
+ifeq ($(PROFILE),ycsc-avx2)
+# YCSC AMD login host -> Intel compute nodes. Classic supports -ip and report level 5.
+FC = mpiifort -fc=ifort
+FFLAGS = -O3 -diag-disable=10448 -march=core-avx2 -mtune=core-avx2 -align array64byte -ip -qopt-report=5 -fp-model precise -fpp -heap-arrays -convert little_endian
+BUILD = build-avx2
+PROGRAM = LastFit1-avx2
+endif
 OBJECTS = $(BUILD)/Calculate_AcDeri.o \
     $(BUILD)/Calculate_Flux.o \
     $(BUILD)/Calculate_Jaco.o \

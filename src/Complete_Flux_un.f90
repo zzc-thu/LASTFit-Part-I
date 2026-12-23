@@ -26,8 +26,8 @@ use SF_CFD_Global,only: g_t=>t, g_cs=>cs, g_mu=>mu, g_bigu_xi=>bigu_xi
 use SF_CFD_Global,only: g_bigu_eta=>bigu_eta, g_bigu_zeta=>bigu_zeta, g_udx=>udx, g_udy=>udy
 use SF_CFD_Global,only: g_udz=>udz, g_vdx=>vdx, g_vdy=>vdy, g_vdz=>vdz
 use SF_CFD_Global,only: g_wdx=>wdx, g_wdy=>wdy, g_wdz=>wdz, g_tdx=>tdx
-use SF_CFD_Global,only: g_tdy=>tdy, g_tdz=>tdz, g_invf=>invf, g_invg=>invg
-use SF_CFD_Global,only: g_invh=>invh, g_visf=>visf, g_visg=>visg, g_vish=>vish
+use SF_CFD_Global,only: g_tdy=>tdy, g_tdz=>tdz
+use SF_CFD_Global,only: g_f_im=>F_IM, g_g_im=>G_IM, g_h_im=>H_IM
 use SF_CFD_Global,only: g_shocknormalx=>shocknormalx, g_shocknormaly=>shocknormaly, g_shocknormalz=>shocknormalz,&
       & g_shockxtau=>shockxtau
     implicit none
@@ -78,15 +78,11 @@ logical,intent(in)::publish,geometry_ready,surfaces_ready
     real(8),intent(out):: shocknormaly(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
     real(8),intent(out):: shocknormalz(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
     real(8),intent(out):: shockxtau(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap)
-    real(8) :: outdxi(5,1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap)
+    real(8),allocatable :: outdxi(:,:,:,:)
+    logical :: cache_dplur
     integer::i,j,k,l
-    real(8)::gcl_a(1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap,3,3), &
-      & gcl_at(1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap,5),gcl_b(1-overlap:nx_local+overlap, &
-      & ny_local,1-overlap:nz_local+overlap,3)
-    real(8)::gcl_vol(1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap), &
-      & gcl_vt(1-overlap:nx_local+overlap, ny_local,1-overlap:nz_local+overlap),gcl_dr(1-overlap:nx_local+overlap, &
-      & ny_local,1-overlap:nz_local+overlap,3,3),gcl_w(1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap,3)
-    real(8)::lf_sigma(3,1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap),lf_alpha(3),gcl_dot
+    real(8),allocatable :: lf_sigma(:,:,:,:)
+    real(8) :: lf_alpha(3),gcl_dot
 
     real(8),dimension(:,:,:),  allocatable::x_grid,y_grid,z_grid
     real(8),dimension(:,:,:),  allocatable::jaco,invjacodt
@@ -104,11 +100,11 @@ logical,intent(in)::publish,geometry_ready,surfaces_ready
     real(8),dimension(:,:,:,:),allocatable::fpdxi,fmdxi,gpdeta,gmdeta,hpdzeta,hmdzeta
     real(8),dimension(:,:,:,:),allocatable::invflux
     real(8),dimension(:,:,:),  allocatable::udxi,vdxi,wdxi,tdxi,udeta,vdeta,wdeta,tdeta,udzeta,vdzeta,wdzeta,tdzeta,mu
-    real(8),dimension(:,:,:),  allocatable::udx,vdx,wdx,tdx,udy,vdy,wdy,tdy,udz,vdz,wdz,tdz
-    real(8),dimension(:,:,:,:),allocatable::visf,visg,vish,visfhat,visghat,vishhat
+    real(8) :: udx, udy, udz, vdx, vdy, vdz, wdx, wdy, wdz, tdx, tdy, tdz
+    real(8) :: visf(5), visg(5), vish(5), l5(5)
+    real(8),allocatable :: visfhat(:,:,:,:), visghat(:,:,:,:), vishhat(:,:,:,:)
     real(8),dimension(:,:,:,:),allocatable::visfhatdxi,visghatdeta,vishhatdzeta
     real(8),dimension(:,:,:,:),allocatable::visflux  
-    real(8),dimension(:),      allocatable::l5
     real(8),dimension(5)::cv_free,fcv_free,gcv_free,hcv_free
     real(8),dimension(5)::cv_free_tau,fcv_free_tau,gcv_free_tau,hcv_free_tau
     real(8),dimension(5)::fgcv_free_tau
@@ -126,17 +122,10 @@ logical,intent(in)::publish,geometry_ready,surfaces_ready
 ! Only halo points of the caller-owned shock fields are updated.
     r=0.d0
     shockac=0.d0
-    outdxi=0.d0
 if(.not.surfaces_ready)then
     call sf_halo_surface(shockh,nx_local,nz_local,overlap,1)
     call sf_halo_surface(shockv,nx_local,nz_local,overlap,1)
 endif
-    allocate(x_grid(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
-    allocate(y_grid(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
-    allocate(z_grid(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
     allocate(jaco(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
 
     allocate(invjacodt(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
@@ -187,185 +176,6 @@ endif
 
     allocate(az_tau(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap))
 
-    allocate(rho(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
-    allocate(u(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
-    allocate(v(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
-    allocate(w(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
-    allocate(p(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
-    allocate(t(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
-    allocate(cs(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
-    allocate(bigu_xi(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
-    allocate(bigu_eta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
-    allocate(bigu_zeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
-    allocate(invf(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    invf = 0.d0
-
-    allocate(invg(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    invg = 0.d0
-
-    allocate(invh(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    invh = 0.d0
-
-    allocate(invfhat(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
-    allocate(invghat(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
-    allocate(invhhat(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
-    allocate(fp(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    fp = 0.d0
-
-    allocate(gp(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    gp = 0.d0
-
-    allocate(hp(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    hp = 0.d0
-
-    allocate(fm(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    fm = 0.d0
-
-    allocate(gm(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    gm = 0.d0
-
-    allocate(hm(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    hm = 0.d0
-
-    allocate(fpdxi(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    fpdxi = 0.d0
-
-    allocate(fmdxi(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    fmdxi = 0.d0
-
-    allocate(gpdeta(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    gpdeta = 0.d0
-
-    allocate(gmdeta(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    gmdeta = 0.d0
-
-    allocate(hpdzeta(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    hpdzeta = 0.d0
-
-    allocate(hmdzeta(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    hmdzeta = 0.d0
-
-    allocate(invflux(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
-    allocate(udxi(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    udxi = 0.d0
-
-    allocate(udeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    udeta = 0.d0
-
-    allocate(udzeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    udzeta = 0.d0
-
-    allocate(vdxi(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    vdxi = 0.d0
-
-    allocate(vdeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    vdeta = 0.d0
-
-    allocate(vdzeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    vdzeta = 0.d0
-
-    allocate(wdxi(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    wdxi = 0.d0
-
-    allocate(wdeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    wdeta = 0.d0
-
-    allocate(wdzeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    wdzeta = 0.d0
-
-    allocate(tdxi(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    tdxi = 0.d0
-
-    allocate(tdeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    tdeta = 0.d0
-
-    allocate(tdzeta(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    tdzeta = 0.d0
-
-    allocate(mu(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    mu = 0.d0
-
-    allocate(udx(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    udx = 0.d0
-
-    allocate(udy(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    udy = 0.d0
-
-    allocate(udz(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    udz = 0.d0
-
-    allocate(vdx(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    vdx = 0.d0
-
-    allocate(vdy(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    vdy = 0.d0
-
-    allocate(vdz(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    vdz = 0.d0
-
-    allocate(wdx(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    wdx = 0.d0
-
-    allocate(wdy(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    wdy = 0.d0
-
-    allocate(wdz(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    wdz = 0.d0
-
-    allocate(tdx(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    tdx = 0.d0
-
-    allocate(tdy(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    tdy = 0.d0
-
-    allocate(tdz(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    tdz = 0.d0
-
-    allocate(visf(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    visf = 0.d0
-
-    allocate(visg(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    visg = 0.d0
-
-    allocate(vish(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    vish = 0.d0
-
-    allocate(visfhat(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    visfhat = 0.d0
-
-    allocate(visghat(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    visghat = 0.d0
-
-    allocate(vishhat(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    vishhat = 0.d0
-
-    allocate(visfhatdxi(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    visfhatdxi = 0.d0
-
-    allocate(visghatdeta(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    visghatdeta = 0.d0
-
-    allocate(vishhatdzeta(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-    vishhatdzeta = 0.d0
-
-    allocate(visflux(1:5,1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
-
-    allocate(l5(1:5))
-    l5 = 0.d0
 
 
     
@@ -398,6 +208,19 @@ if(geometry_ready)then
     ay_tau=g_ay_tau
     az_tau=g_az_tau
 else
+    ! Geometry work arrays do not overlap the flux workspace.
+    block
+    real(8)::gcl_a(1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap,3,3), &
+      & gcl_at(1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap,5),gcl_b(1-overlap:nx_local+overlap, &
+      & ny_local,1-overlap:nz_local+overlap,3)
+    real(8)::gcl_vol(1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap), &
+      & gcl_vt(1-overlap:nx_local+overlap, ny_local,1-overlap:nz_local+overlap),gcl_dr(1-overlap:nx_local+overlap, &
+      & ny_local,1-overlap:nz_local+overlap,3,3),gcl_w(1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap,3)
+    allocate(x_grid(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
+
+    allocate(y_grid(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
+
+    allocate(z_grid(1-overlap:nx_local+overlap,1:ny_local,1-overlap:nz_local+overlap))
     do k=1-overlap,nz_local+overlap
     do j=1,ny_local
     do i=1-overlap,nx_local+overlap
@@ -451,11 +274,37 @@ else
       az_tau(i,k)=jaco(i,j,k)*(gcl_at(i,j,k,5)-shocknormalz(i,k)*gcl_dot)/nablaeta(i,j,k)
     enddo
     enddo
+    if(publish)then
+    g_x_grid=x_grid
+    g_y_grid=y_grid
+    g_z_grid=z_grid
+    g_dxdxi=gcl_dr(:,:,:,1,1)
+    g_dydxi=gcl_dr(:,:,:,2,1)
+    g_dzdxi=gcl_dr(:,:,:,3,1)
+    g_dxdeta=gcl_dr(:,:,:,1,2)
+    g_dydeta=gcl_dr(:,:,:,2,2)
+    g_dzdeta=gcl_dr(:,:,:,3,2)
+    g_dxdzeta=gcl_dr(:,:,:,1,3)
+    g_dydzeta=gcl_dr(:,:,:,2,3)
+    g_dzdzeta=gcl_dr(:,:,:,3,3)
+    endif
+    deallocate(x_grid,y_grid,z_grid)
+    end block
 endif
     call sf_project_given_normal(ucons0,shockv,shocknormalx,shocknormaly,shocknormalz, &
       wallnormalx,wallnormaly,wallnormalz,rho_free,u_free,v_free,w_free,p_free, &
       nx_local,ny_local,nz_local,overlap,gamma,mach_ref,twall,model,px,pxcount,scheme)
     call sf_halo_vector(ucons0,nx_local,ny_local,nz_local,overlap,1)
+    ! Primitive variables and physical fluxes are also needed at the shock.
+    allocate(rho, u, v, w, p, t, cs, mold=jaco)
+    allocate(bigu_xi, bigu_eta, bigu_zeta, mold=jaco)
+    allocate(invf(5,1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap))
+    invf = 0.d0
+    allocate(invg, invh, mold=invf)
+    invg = 0.d0
+    invh = 0.d0
+    allocate(invfhat, invghat, invhhat, mold=invf)
+    allocate(lf_sigma(3,1-overlap:nx_local+overlap,ny_local,1-overlap:nz_local+overlap))
     do k=1-overlap, nz_local+overlap
         do j=1,ny_local
             do i=1-overlap, nx_local+overlap
@@ -520,6 +369,14 @@ if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
     
     
     call sf_lf_bounds(lf_alpha,lf_sigma,nx_local,ny_local,nz_local,overlap)
+    deallocate(lf_sigma)
+    allocate(fp, fm, gp, gm, hp, hm, mold=invf)
+    fp = 0.d0
+    fm = 0.d0
+    gp = 0.d0
+    gm = 0.d0
+    hp = 0.d0
+    hm = 0.d0
     ! Spatially frozen smooth LF bound; constants have identically zero dissipation.
     do k=1,nz_local
     do j=1,ny_local
@@ -539,16 +396,32 @@ if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
     call sf_halo_x_vector(fm,nx_local,ny_local,nz_local,overlap,1)
     call exchange_boundary_z_numvar(hp,faces_only=.true.)
     call exchange_boundary_z_numvar(hm,faces_only=.true.)
+    ! Recycle only after the last read. Reset halos before each stencil.
+    call move_alloc(invfhat, fpdxi)
+    fpdxi = 0.d0
+    call move_alloc(invghat, fmdxi)
+    fmdxi = 0.d0
+    call move_alloc(invhhat, gpdeta)
+    gpdeta = 0.d0
     call sf_up_x(fpdxi,fp,nx_local,ny_local,nz_local,overlap)
     call sf_down_x(fmdxi,fm,nx_local,ny_local,nz_local,overlap)
     
     call sf_up_y(gpdeta,gp,nx_local,ny_local,nz_local,overlap)
+    call move_alloc(fp, gmdeta)
+    gmdeta = 0.d0
     call sf_down_y(gmdeta,gm,nx_local,ny_local,nz_local,overlap)
     
+    call move_alloc(fm, hpdzeta)
+    hpdzeta = 0.d0
     call sf_up_z(hpdzeta,hp,nx_local,ny_local,nz_local,overlap)
+    call move_alloc(gp, hmdzeta)
+    hmdzeta = 0.d0
     call sf_down_z(hmdzeta,hm,nx_local,ny_local,nz_local,overlap)
     
     
+    deallocate(hp, hm)
+    call move_alloc(gm, outdxi)
+    outdxi = 0.d0
     call sf_outlet(ucons0,rho,u,v,w,p,cs,jaco,invf,invg,invh, &
       dxidx,dxidy,dxidz,dxidt,fpdxi,fmdxi,nx_local,ny_local,nz_local,overlap, &
       gamma,mach_ref,px,pxcount,model,scheme,outdxi)
@@ -560,9 +433,35 @@ if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
       fpdxi(:,1,2:ny_local-1,1:nz_local)=outdxi(:,1,2:ny_local-1,1:nz_local) &
         -fmdxi(:,1,2:ny_local-1,1:nz_local)
     endif
+    call move_alloc(outdxi, invflux)
     invflux = fpdxi + gpdeta + hpdzeta + fmdxi + gmdeta + hmdzeta;
 
     
+    ! Keep the six-term inviscid sum in its original order before recycling.
+    deallocate(gmdeta, hpdzeta, hmdzeta)
+    call move_alloc(fpdxi, visfhat)
+    visfhat = 0.d0
+    call move_alloc(fmdxi, visghat)
+    visghat = 0.d0
+    call move_alloc(gpdeta, vishhat)
+    vishhat = 0.d0
+    allocate(udxi, vdxi, wdxi, tdxi, mold=jaco)
+    udxi = 0.d0
+    vdxi = 0.d0
+    wdxi = 0.d0
+    tdxi = 0.d0
+    allocate(udeta, vdeta, wdeta, tdeta, mold=jaco)
+    udeta = 0.d0
+    vdeta = 0.d0
+    wdeta = 0.d0
+    tdeta = 0.d0
+    allocate(udzeta, vdzeta, wdzeta, tdzeta, mold=jaco)
+    udzeta = 0.d0
+    vdzeta = 0.d0
+    wdzeta = 0.d0
+    tdzeta = 0.d0
+    allocate(mu, mold=jaco)
+    mu = 0.d0
     call sf_grad_x(udxi,u,nx_local,ny_local,nz_local,overlap)
     call sf_grad_x(vdxi,v,nx_local,ny_local,nz_local,overlap)
     call sf_grad_x(wdxi,w,nx_local,ny_local,nz_local,overlap)
@@ -580,6 +479,25 @@ if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
     
     
     
+    ! Published halo gradients were zero and halo viscous fluxes vanished.
+    cache_dplur=publish.and.Select_Kind_Solver==DPLUR_Methods.and.allocated(g_f_im)
+    if(cache_dplur)then
+        g_udx=0.d0
+        g_udy=0.d0
+        g_udz=0.d0
+        g_vdx=0.d0
+        g_vdy=0.d0
+        g_vdz=0.d0
+        g_wdx=0.d0
+        g_wdy=0.d0
+        g_wdz=0.d0
+        g_tdx=0.d0
+        g_tdy=0.d0
+        g_tdz=0.d0
+        g_f_im=invf
+        g_g_im=invg
+        g_h_im=invh
+    endif
     local_temp = (pr_ref * (gamma - 1.d0) * mach_ref * mach_ref);
     
      do k=1,nz_local
@@ -588,116 +506,144 @@ if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
                mu(i,j,k) = (t(i,j,k)**1.5d0)*(1.d0+csthlnd_ref)/(t(i,j,k) + csthlnd_ref);
                mu(i,j,k) =  mu(i,j,k)/re_ref;
                
-               udx(i,j,k) = udxi(i,j,k)   * dxidx(i,j,k)  + &
+               udx = udxi(i,j,k)   * dxidx(i,j,k)  + &
                             udeta(i,j,k)  * detadx(i,j,k) + &
                             udzeta(i,j,k) * dzetadx(i,j,k);
                
-               vdx(i,j,k) = vdxi(i,j,k)   * dxidx(i,j,k)  + &
+               vdx = vdxi(i,j,k)   * dxidx(i,j,k)  + &
                             vdeta(i,j,k)  * detadx(i,j,k) + &
                             vdzeta(i,j,k) * dzetadx(i,j,k);     
                
-               wdx(i,j,k) = wdxi(i,j,k)   * dxidx(i,j,k)  + &
+               wdx = wdxi(i,j,k)   * dxidx(i,j,k)  + &
                             wdeta(i,j,k)  * detadx(i,j,k) + &
                             wdzeta(i,j,k) * dzetadx(i,j,k);
                
-               tdx(i,j,k) = tdxi(i,j,k)   * dxidx(i,j,k)  + &
+               tdx = tdxi(i,j,k)   * dxidx(i,j,k)  + &
                             tdeta(i,j,k)  * detadx(i,j,k) + &
                             tdzeta(i,j,k) * dzetadx(i,j,k);
                
-               udy(i,j,k) = udxi(i,j,k)   * dxidy(i,j,k)  + &
+               udy = udxi(i,j,k)   * dxidy(i,j,k)  + &
                             udeta(i,j,k)  * detady(i,j,k) + &
                             udzeta(i,j,k) * dzetady(i,j,k);
                
-               vdy(i,j,k) = vdxi(i,j,k)   * dxidy(i,j,k)  + &
+               vdy = vdxi(i,j,k)   * dxidy(i,j,k)  + &
                             vdeta(i,j,k)  * detady(i,j,k) + &
                             vdzeta(i,j,k) * dzetady(i,j,k);      
                
-               wdy(i,j,k) = wdxi(i,j,k)   * dxidy(i,j,k)  + &
+               wdy = wdxi(i,j,k)   * dxidy(i,j,k)  + &
                             wdeta(i,j,k)  * detady(i,j,k) + &
                             wdzeta(i,j,k) * dzetady(i,j,k);
                
-               tdy(i,j,k) = tdxi(i,j,k)   * dxidy(i,j,k)  + &
+               tdy = tdxi(i,j,k)   * dxidy(i,j,k)  + &
                             tdeta(i,j,k)  * detady(i,j,k) + &
                             tdzeta(i,j,k) * dzetady(i,j,k);
                
-               udz(i,j,k) = udxi(i,j,k)   * dxidz(i,j,k)  + &
+               udz = udxi(i,j,k)   * dxidz(i,j,k)  + &
                             udeta(i,j,k)  * detadz(i,j,k) + &
                             udzeta(i,j,k) * dzetadz(i,j,k);
                
-               vdz(i,j,k) = vdxi(i,j,k)   * dxidz(i,j,k)  + &
+               vdz = vdxi(i,j,k)   * dxidz(i,j,k)  + &
                             vdeta(i,j,k)  * detadz(i,j,k) + &
                             vdzeta(i,j,k) * dzetadz(i,j,k);     
                
-               wdz(i,j,k) = wdxi(i,j,k)   * dxidz(i,j,k)  + &
+               wdz = wdxi(i,j,k)   * dxidz(i,j,k)  + &
                             wdeta(i,j,k)  * detadz(i,j,k) + &
                             wdzeta(i,j,k) * dzetadz(i,j,k);
                
-               tdz(i,j,k) = tdxi(i,j,k)   * dxidz(i,j,k)  + &
+               tdz = tdxi(i,j,k)   * dxidz(i,j,k)  + &
                             tdeta(i,j,k)  * detadz(i,j,k) + &
                             tdzeta(i,j,k) * dzetadz(i,j,k);
                
-               div_vel = udx(i,j,k) + vdy(i,j,k) + wdz(i,j,k);
+               div_vel = udx + vdy + wdz;
                
-               tauxx = 2.d0 * mu(i,j,k) * (udx(i,j,k) - 1.d0 / 3.d0 * div_vel);
-               tauyy = 2.d0 * mu(i,j,k) * (vdy(i,j,k) - 1.d0 / 3.d0 * div_vel);
-               tauzz = 2.d0 * mu(i,j,k) * (wdz(i,j,k) - 1.d0 / 3.d0 * div_vel);
-               tauxy = mu(i,j,k) * (udy(i,j,k) + vdx(i,j,k));
-               tauxz = mu(i,j,k) * (udz(i,j,k) + wdx(i,j,k));
-               tauyz = mu(i,j,k) * (vdz(i,j,k) + wdy(i,j,k));
+               tauxx = 2.d0 * mu(i,j,k) * (udx - 1.d0 / 3.d0 * div_vel);
+               tauyy = 2.d0 * mu(i,j,k) * (vdy - 1.d0 / 3.d0 * div_vel);
+               tauzz = 2.d0 * mu(i,j,k) * (wdz - 1.d0 / 3.d0 * div_vel);
+               tauxy = mu(i,j,k) * (udy + vdx);
+               tauxz = mu(i,j,k) * (udz + wdx);
+               tauyz = mu(i,j,k) * (vdz + wdy);
                
-               visf(1,i,j,k) = 0.d0;
-               visf(2,i,j,k) = tauxx;
-               visf(3,i,j,k) = tauxy;
-               visf(4,i,j,k) = tauxz;
-               visf(5,i,j,k) = u(i,j,k) * tauxx &
+               visf(1) = 0.d0;
+               visf(2) = tauxx;
+               visf(3) = tauxy;
+               visf(4) = tauxz;
+               visf(5) = u(i,j,k) * tauxx &
                             &+ v(i,j,k) * tauxy &
                             &+ w(i,j,k) * tauxz &
-                            &+ mu(i,j,k) * tdx(i,j,k) / local_temp;
+                            &+ mu(i,j,k) * tdx / local_temp;
                
-               visg(1,i,j,k) = 0.d0;
-               visg(2,i,j,k) = tauxy;
-               visg(3,i,j,k) = tauyy;
-               visg(4,i,j,k) = tauyz;
-               visg(5,i,j,k) = u(i,j,k) * tauxy &
+               visg(1) = 0.d0;
+               visg(2) = tauxy;
+               visg(3) = tauyy;
+               visg(4) = tauyz;
+               visg(5) = u(i,j,k) * tauxy &
                             &+ v(i,j,k) * tauyy &
                             &+ w(i,j,k) * tauyz &
-                            &+ mu(i,j,k) * tdy(i,j,k) / local_temp;
+                            &+ mu(i,j,k) * tdy / local_temp;
                
-               vish(1,i,j,k) = 0.d0;
-               vish(2,i,j,k) = tauxz;
-               vish(3,i,j,k) = tauyz;
-               vish(4,i,j,k) = tauzz;
-               vish(5,i,j,k) = u(i,j,k) * tauxz &
+               vish(1) = 0.d0;
+               vish(2) = tauxz;
+               vish(3) = tauyz;
+               vish(4) = tauzz;
+               vish(5) = u(i,j,k) * tauxz &
                             &+ v(i,j,k) * tauyz &
                             &+ w(i,j,k) * tauzz &
-                            &+ mu(i,j,k) * tdz(i,j,k) / local_temp;
+                            &+ mu(i,j,k) * tdz / local_temp;
               
+        if(cache_dplur)then
+            g_udx(i,j,k)=udx
+            g_udy(i,j,k)=udy
+            g_udz(i,j,k)=udz
+            g_vdx(i,j,k)=vdx
+            g_vdy(i,j,k)=vdy
+            g_vdz(i,j,k)=vdz
+            g_wdx(i,j,k)=wdx
+            g_wdy(i,j,k)=wdy
+            g_wdz(i,j,k)=wdz
+            g_tdx(i,j,k)=tdx
+            g_tdy(i,j,k)=tdy
+            g_tdz(i,j,k)=tdz
+            g_f_im(:,i,j,k)=invf(:,i,j,k)-visf
+            g_g_im(:,i,j,k)=invg(:,i,j,k)-visg
+            g_h_im(:,i,j,k)=invh(:,i,j,k)-vish
+        endif
               do l = 2,5
-               visfhat(l,i,j,k) =(visf(l,i,j,k)*  dxidx(i,j,k) +&
-                                  visg(l,i,j,k)*  dxidy(i,j,k) +&
-                                  vish(l,i,j,k)*  dxidz(i,j,k))/jaco(i,j,k);
+               visfhat(l,i,j,k) =(visf(l)*  dxidx(i,j,k) +&
+                                  visg(l)*  dxidy(i,j,k) +&
+                                  vish(l)*  dxidz(i,j,k))/jaco(i,j,k);
 
-               visghat(l,i,j,k) =(visf(l,i,j,k)* detadx(i,j,k) +&
-                                  visg(l,i,j,k)* detady(i,j,k) +&
-                                  vish(l,i,j,k)* detadz(i,j,k))/jaco(i,j,k);
+               visghat(l,i,j,k) =(visf(l)* detadx(i,j,k) +&
+                                  visg(l)* detady(i,j,k) +&
+                                  vish(l)* detadz(i,j,k))/jaco(i,j,k);
 
-               vishhat(l,i,j,k) =(visf(l,i,j,k)*dzetadx(i,j,k) +&
-                                  visg(l,i,j,k)*dzetady(i,j,k) +&
-                                  vish(l,i,j,k)*dzetadz(i,j,k))/jaco(i,j,k);
+               vishhat(l,i,j,k) =(visf(l)*dzetadx(i,j,k) +&
+                                  visg(l)*dzetady(i,j,k) +&
+                                  vish(l)*dzetadz(i,j,k))/jaco(i,j,k);
               enddo
             enddo
         enddo
      enddo
 
       
+    deallocate(udxi, vdxi, wdxi, tdxi)
+    deallocate(udeta, vdeta, wdeta, tdeta)
+    deallocate(udzeta, vdzeta, wdzeta, tdzeta)
     call sf_halo_x_vector(visfhat,nx_local,ny_local,nz_local,overlap,1)
     call exchange_boundary_z_numvar(vishhat,faces_only=.true.)
+    allocate(visfhatdxi, mold=invf)
+    visfhatdxi = 0.d0
      call sf_center_x(visfhatdxi,visfhat,nx_local,ny_local,nz_local,overlap)
+    call move_alloc(visfhat, visghatdeta)
+    visghatdeta = 0.d0
      call sf_center_y(visghatdeta,visghat,nx_local,ny_local,nz_local,overlap)
+    call move_alloc(visghat, vishhatdzeta)
+    vishhatdzeta = 0.d0
      call sf_center_z(vishhatdzeta,vishhat,nx_local,ny_local,nz_local,overlap)
      
+    call move_alloc(vishhat, visflux)
      visflux = visfhatdxi + visghatdeta + vishhatdzeta;
      
+    deallocate(visfhatdxi, visghatdeta, vishhatdzeta)
    do k = 1,nz_local
        do j = 1,ny_local
          do i = 1,nx_local
@@ -707,6 +653,8 @@ if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
          enddo
        enddo
    enddo
+    deallocate(visflux, invflux)
+    l5 = 0.d0
 
    
 
@@ -768,12 +716,9 @@ if(i<1.or.i>nx_local.or.k<1.or.k>nz_local)cycle
   enddo
 
   
-! Publish the accepted geometry once. RK intermediate stages do not change the global cache.
+! Publish the remaining accepted fields. Intermediate RK stages keep their state private.
 if(publish)then
     accepted_lf_alpha=lf_alpha
-    g_x_grid=x_grid
-    g_y_grid=y_grid
-    g_z_grid=z_grid
     g_shockytau=shockytau
     g_shockztau=shockztau
     g_shockvn=shockvn
@@ -782,15 +727,6 @@ if(publish)then
     g_az_tau=az_tau
     g_jaco=jaco
     g_invjacodt=invjacodt
-    g_dxdxi=gcl_dr(:,:,:,1,1)
-    g_dydxi=gcl_dr(:,:,:,2,1)
-    g_dzdxi=gcl_dr(:,:,:,3,1)
-    g_dxdeta=gcl_dr(:,:,:,1,2)
-    g_dydeta=gcl_dr(:,:,:,2,2)
-    g_dzdeta=gcl_dr(:,:,:,3,2)
-    g_dxdzeta=gcl_dr(:,:,:,1,3)
-    g_dydzeta=gcl_dr(:,:,:,2,3)
-    g_dzdzeta=gcl_dr(:,:,:,3,3)
     g_dxidx=dxidx
     g_dxidy=dxidy
     g_dxidz=dxidz
@@ -817,44 +753,8 @@ if(publish)then
     g_bigu_xi=bigu_xi
     g_bigu_eta=bigu_eta
     g_bigu_zeta=bigu_zeta
-    if(Select_Kind_Solver==DPLUR_Methods)then
-        g_udx=udx
-        g_udy=udy
-        g_udz=udz
-        g_vdx=vdx
-        g_vdy=vdy
-        g_vdz=vdz
-        g_wdx=wdx
-        g_wdy=wdy
-        g_wdz=wdz
-        g_tdx=tdx
-        g_tdy=tdy
-        g_tdz=tdz
-        g_invf=invf
-        g_invg=invg
-        g_invh=invh
-        g_visf=visf
-        g_visg=visg
-        g_vish=vish
-    endif
 endif
-  deallocate(x_grid,y_grid,z_grid)
-    deallocate(jaco,invjacodt,dxidx,dxidy,dxidz,detadx,detady,detadz,dzetadx,dzetady,dzetadz)
-    deallocate(nablaxi,nablaeta,nablazeta)
-
-    deallocate(dxidt,detadt,dzetadt)
-    deallocate(shockytau,shockztau)
-    deallocate(shockvn,ax_tau,ay_tau,az_tau)
-    deallocate(rho,u,v,w,p,t,cs)
-    deallocate(bigu_xi,bigu_eta,bigu_zeta)
-    deallocate(invf,invg,invh,invfhat,invghat,invhhat)
-    deallocate(fp,fm,gp,gm,hp,hm)
-    deallocate(fpdxi,fmdxi,gpdeta,gmdeta,hpdzeta,hmdzeta)
-    deallocate(invflux)
-    deallocate(udxi,udeta,udzeta,vdxi,vdeta,vdzeta,wdxi,wdeta,wdzeta,tdxi,tdeta,tdzeta,mu)
-    deallocate(udx,udy,udz,vdx,vdy,vdz,wdx,wdy,wdz,tdx,tdy,tdz,visf,visg,vish,visfhat,visghat,vishhat)
-    deallocate(visfhatdxi,visghatdeta,vishhatdzeta,visflux)
-    deallocate(l5)
+! Remaining local allocatables are released on return.
   
 end subroutine sf_coupled_primal
 

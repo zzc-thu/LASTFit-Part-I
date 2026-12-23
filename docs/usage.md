@@ -3,6 +3,33 @@
 Use GNU Make on Linux with Intel MPI, Intel Fortran and MKL.
 The Makefile selects mpiifx when ifx and mpiifx are available and otherwise uses mpiifort.
 
+On YCSC, use `make PROFILE=ycsc-avx2` to build `LastFit1-avx2` for the
+Intel compute nodes from the AMD login host. Load Intel MPI and Intel Fortran
+Classic first. This profile uses `mpiifort -fc=ifort` for `-ip` and level 5
+optimization reports. Its objects and reports go into `build-avx2/`.
+For single-node scaling on YCSC's 64-core Intel partition, reserve all
+64 CPUs in the allocation. Leave the partition's default per-CPU memory
+in place (3920 MiB per CPU on the tested partition). The job allocation
+and the number of active MPI ranks in a step are separate.
+
+```bash
+#!/bin/bash
+#SBATCH --partition=q_intel_share
+#SBATCH --nodes=1
+#SBATCH --ntasks=64
+#SBATCH --cpus-per-task=1
+#SBATCH --exclusive
+set -e
+ulimit -s unlimited
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+# Start in the case directory, with P and EXE exported at submission.
+srun --exact -N1 -n "${P:?set the block count}" -c1 --cpu-bind=cores "${EXE:?set the absolute path to LastFit1-avx2}"
+```
+
+Use one step at a time, one rank per block, with a matching Config.cfg
+in each case directory. Validate site-specific MPI launch settings before
+timing. An exclusive allocation does not remove physical memory limits.
+
 Build with Intel MPI, Intel Fortran and MKL using `make` at the repository root.
 Run `LastFit1` from a case directory containing Config.cfg, INIT, JACO,
 CheckFiles and RESU_STEADY. Match the number of MPI ranks to npx0 * npz0.

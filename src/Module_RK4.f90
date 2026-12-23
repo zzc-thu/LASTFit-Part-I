@@ -5,7 +5,7 @@ Module Runge_Kutta_4
 
   ! Arrays and matrix
   use SF_CFD_Global,   only: UconsOld,ShockH_old,ShockV_old,&
-                             dUconsRK1,dUconsRK2,dUconsRK3,dUcons0,&
+                             dUconsRK1,dUcons0,&
                              ShockAc_RK1,ShockAc_RK2,ShockAc_RK3,&
                              ShockV_RK1,ShockV_RK2,ShockV_RK3,&
                              Ucons0,ShockH,ShockV,ShockAc,&
@@ -61,24 +61,25 @@ if(present(reuse_geometry))ready=reuse_geometry
     call set_stage(ShockV_old,ShockV_RK1,dUconsRK1)
 
     if(present(start_time))call set_forcing(start_time+0.5_rk*DT0)
-    call sf_stage_into(.true.,.false.,.false.,dUconsRK2,ShockAc_RK2)
+    ! Accumulate K1+2*K2 before reusing the increment buffer for K3.
+    call sf_stage_into(.true.,.false.,.false.,dUcons,ShockAc_RK2)
     ShockV_RK2=ShockV_old+RK_dt*ShockAc_RK2
-    call set_stage(ShockV_RK1,ShockV_RK2,dUconsRK2)
+    call set_stage(ShockV_RK1,ShockV_RK2,dUcons,dUconsRK1)
 
     RK_dt=col
 ! Stage 3 has the same time as stage 2 but a different shock position and velocity.
     if(present(start_time))call set_forcing(start_time+0.5_rk*DT0)
-    call sf_stage_into(.true.,.false.,.false.,dUconsRK3,ShockAc_RK3)
+    call sf_stage_into(.true.,.false.,.false.,dUcons,ShockAc_RK3)
     ShockV_RK3=ShockV_old+RK_dt*ShockAc_RK3
-    call set_stage(ShockV_RK2,ShockV_RK3,dUconsRK3)
+    call set_stage(ShockV_RK2,ShockV_RK3,dUcons)
 
     if(present(start_time))call set_forcing(start_time+DT0)
     call sf_stage_core(.true.)
     do k=1,nz_local
       do j=1,Ny
         do i=1,nx_local
-          dUcons(:,i,j,k)=col(i,k)*(dUconsRK1(:,i,j,k)+2.0_rk*dUconsRK2(:,i,j,k) &
-              +2.0_rk*dUconsRK3(:,i,j,k)+dUcons0(:,i,j,k))/6.0_rk
+          dUcons(:,i,j,k)=col(i,k)*(dUconsRK1(:,i,j,k) &
+              +2.0_rk*dUcons(:,i,j,k)+dUcons0(:,i,j,k))/6.0_rk
           Ucons0(:,i,j,k)=UconsOld(:,i,j,k)+dUcons(:,i,j,k)
         enddo
       enddo
@@ -88,14 +89,16 @@ if(present(reuse_geometry))ready=reuse_geometry
     ShockH=ShockH_old+dShockH
     ShockV=ShockV_old+dShockV
   contains
-    subroutine set_stage(v_rhs,v_next,slope)
+    subroutine set_stage(v_rhs,v_next,slope,partial)
       real(rk),intent(in)::v_rhs(:,:),v_next(:,:)
       real(rk),intent(in)::slope(5,1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap)
+      real(rk),intent(inout),optional::partial(5,1-overlap:nx_local+overlap,Ny,1-overlap:nz_local+overlap)
       integer :: ii,jj,kk
       do kk=1,nz_local
         do jj=1,Ny
           do ii=1,nx_local
             Ucons0(:,ii,jj,kk)=UconsOld(:,ii,jj,kk)+RK_dt(ii,kk)*slope(:,ii,jj,kk)
+            if(present(partial))partial(:,ii,jj,kk)=partial(:,ii,jj,kk)+2.0_rk*slope(:,ii,jj,kk)
           enddo
         enddo
       enddo

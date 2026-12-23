@@ -47,7 +47,6 @@ MODULE SF_CFD_Global
   INTEGER(kind =ik):: Nx_head               !
   INTEGER(kind =ik):: Nx_head_hf            !
 
-
   REAL( kind = rk ):: Re_Ref                ! Ref Reynolds Numbers
   REAL( kind = rk ):: Te_Ref                ! Ref Temperatures
   REAL( kind = rk ):: Pr_Ref                ! Ref Prandtl Number
@@ -114,7 +113,6 @@ MODULE SF_CFD_Global
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)::WallSXdzeta,WallSYdzeta,WallSZdzeta                    
   ! Wall Surface X, Y, Z derivatives with zeta 
   
-  
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)::WallNormalX,WallNormalY,WallNormalZ                    
   ! Wall normal vector (nwx,nwy,nwz)
   
@@ -132,11 +130,11 @@ MODULE SF_CFD_Global
   ! X,Y,Z Grid and the distance away from wall surface
   
   ! Geom transformation coefficients: 
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::dxdxi,dxdeta,dxdzeta,dxdtau            
+  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::dxdxi,dxdeta,dxdzeta
   ! x(xi,eta,zeta,tau)
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::dydxi,dydeta,dydzeta,dydtau            
+  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::dydxi,dydeta,dydzeta
   ! y(xi,eta,zeta,tau)
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::dzdxi,dzdeta,dzdzeta,dzdtau            
+  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::dzdxi,dzdeta,dzdzeta
   ! z(xi,eta,zeta,tau)
 
   ! Geom transformation coefficients:
@@ -150,12 +148,11 @@ MODULE SF_CFD_Global
   ! sqrt(xix*xix+xiy*xiy+xiz*xiz)
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::jaco,invJacodt                         
   ! Jacobian, and d/dt(1/J) 
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::detadt_invJ,detadt_invJdeta 
   ! deta/dt/J, d/deta(deta/dt/J)
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)  ::ax_tau,ay_tau,az_tau                   !
 
   ! Flow Variables
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)::Ucons0,UconsOld,UconsNew
+  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)::Ucons0,UconsOld
   ! Conservative variables
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)::dUcons0
   ! increament conservative variables
@@ -168,8 +165,6 @@ MODULE SF_CFD_Global
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::BigU_Xi,BigU_Eta,BigU_Zeta                    
   ! BigU_Xi = u*xix + v*xiy + xit, BigV_Xi = u*etax + v*etay + etat
   
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::Cs_Xi,Cs_Eta,Cs_Zeta     
-  
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::Rds_Xi,Rds_Eta,Rds_Zeta,Rds_Max               
   ! Spectral Radius along Xi,Eta and Max values
 ! Invalidated on a new geometry or projection. Populated only on accepted residuals.
@@ -181,40 +176,25 @@ real(rk) :: lf_linear_scale(3),lf_linear_alpha(3),lf_linear_factor(3)
   ! Local Delta Timesteps 
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::Cs                                            
   ! Speed of Sound
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::Rhodx,Udx,Vdx,Wdx,Tdx                         
+  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::Udx,Vdx,Wdx,Tdx
   ! derivatives with respect to x
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::Rhody,Udy,Vdy,Wdy,Tdy                         
+  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::Udy,Vdy,Wdy,Tdy
   ! derivatives with respect to y
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::Rhodz,Udz,Vdz,Wdz,Tdz                         
+  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::Udz,Vdz,Wdz,Tdz
   ! derivatives with respect to z
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::Rhodxi,Udxi,Vdxi,Wdxi,Tdxi                    
   ! derivatives to xi
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::Rhodeta,Udeta,Vdeta,Wdeta,Tdeta               
   ! derivatives to eta
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::Rhodzeta,Udzeta,Vdzeta,Wdzeta,Tdzeta          
   ! derivatives to zeta
   
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)::invF,invG,invH,visF,visG,visH               
   ! inviscid flux F,G,H; viscous flux F,G,H
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)::invFhat,invGhat,invHhat                     
   ! Fhat = F*xix/j + G*xiy/j + H*xiz/j;
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)::visFhat,visGhat,visHhat   
   
-
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)::Fp,Fm,Gp,Gm,Hp,Hm                           
   ! Fhat = Fp + Fm; Ghat;Hhat;
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)::Fpdxi,Fmdxi,Gpdeta,Gmdeta,Hpdzeta,Hmdzeta   
   ! Fpdxi,Fmdxi,Gpdeta,Gmdeta
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)::invFhatdxi_new,invGhatdeta_new
   
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)::visFcdxi,visGcdeta,visHcdzeta               
   ! viscous flux derivatives to xi and eta
   
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)::invFlux,visFlux                             
   ! invFlux = Fpdxi + Fmdxi + Gpdeta + Gmdeta + Hpdzeta + Hmdzeta
-  
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)::Cf_Surface,Stan_Surface                         
-  ! surface skin friction coefficients and Stan number
   
   ! Shock Dynamics
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)::ShockVN                                    
@@ -224,7 +204,6 @@ real(rk) :: lf_linear_scale(3),lf_linear_alpha(3),lf_linear_factor(3)
   
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)::ShockH_old,ShockV_old
 
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)::ShockH0,ShockV0
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)::dShockH,dShockV                            
   ! delta Shock Height, Velocity
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)::ShockHdxi,ShockVdxi                        
@@ -232,14 +211,10 @@ real(rk) :: lf_linear_scale(3),lf_linear_alpha(3),lf_linear_factor(3)
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)::ShockHdzeta,ShockVdzeta                    
   ! Shock Height, Velocity derivatives to zeta                      
   
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::FCV_SHK,GCV_SHK,HCV_SHK                    
-  ! inviscid Flux behind the shock surface
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)::ShockNormalX,ShockNormalY,ShockNormalZ     
   ! Shock Normal Vector (X,Y,Z)
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)::ShockXtau,ShockYtau,ShockZtau                
   ! Shock Velocity along X,Y,Z
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::LeftEigenVectorsEta                        
-  ! Left EigenVectors for the largest EigenValues along Eta
 
   ! Flux Jacobian
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)::DIAG                                     
@@ -257,7 +232,7 @@ real(rk) :: lf_linear_scale(3),lf_linear_alpha(3),lf_linear_factor(3)
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:,:)::DvisHhatDp,DvisHhatDpxi,DvisHhatDpet,DvisHhatDpzt
   
   ! The RK4 variables
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)::dUconsRK1,dUconsRK2,dUconsRK3
+  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)::dUconsRK1
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)    ::ShockAc_RK1,ShockAc_RK2,ShockAc_RK3
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:)    ::ShockV_RK1,ShockV_RK2,ShockV_RK3
 
@@ -287,10 +262,6 @@ real(rk) :: lf_linear_scale(3),lf_linear_alpha(3),lf_linear_factor(3)
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)    ::DxixJDHzeta, DxiyJDHzeta, DxizJDHzeta
 
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)  ::F_IM, G_IM, H_IM
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)  ::DF_IMDxi, DF_IMDeta, DF_IMDzeta
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)  ::DG_IMDxi, DG_IMDeta, DG_IMDzeta
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)  ::DH_IMDxi, DH_IMDeta, DH_IMDzeta
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:,:)  ::DU_Deta
 
   ! The data parallel variables
   ! 这里存储的是三对角块矩阵的LU分解的结果，这里我们分解的形式是单位上三角矩阵和下三角矩阵
@@ -309,18 +280,7 @@ real(rk) :: lf_linear_scale(3),lf_linear_alpha(3),lf_linear_factor(3)
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)    :: ADUSDHxi,BDUSDHxi,CDUSDHxi
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)    :: ADUSDHzeta,BDUSDHzeta,CDUSDHzeta
 
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)    :: ADUSDH_xi,CDUSDH_xi
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)    :: ADUSDH_zeta,CDUSDH_zeta
-
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)    :: ADUSDHxi_xi,CDUSDHxi_xi
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)    :: ADUSDHxi_zeta,CDUSDHxi_zeta
-
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)    :: ADUSDHzeta_xi,CDUSDHzeta_xi
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)    :: ADUSDHzeta_zeta,CDUSDHzeta_zeta
-  
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)    :: ADUSDV,BDUSDV,CDUSDV
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)    :: ADUSDV_xi,CDUSDV_xi
-  REAL( kind = rk ),ALLOCATABLE,DIMENSION(:,:,:)    :: ADUSDV_zeta,CDUSDV_zeta
 
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:)        :: RHS_Krylov
   REAL( kind = rk ),ALLOCATABLE,DIMENSION(:)        :: DeltaSolu
@@ -469,10 +429,6 @@ SUBROUTINE Initilize_SFSolver
   ALLOCATE(WallSYdzeta(nx_min:nx_max,nz_min:nz_max))
   ALLOCATE(WallSZdzeta(nx_min:nx_max,nz_min:nz_max))
 
-
-
-  
-  
   WallSX = 0.d0;
   WallSY = 0.d0;
   WallSZ = 0.d0;
@@ -483,7 +439,6 @@ SUBROUTINE Initilize_SFSolver
   WallSYdzeta = 0.d0;
   WallSZdzeta = 0.d0;
 
-  
   ALLOCATE(WallNormalX(nx_min:nx_max,nz_min:nz_max))
   ALLOCATE(WallNormalY(nx_min:nx_max,nz_min:nz_max))
   ALLOCATE(WallNormalZ(nx_min:nx_max,nz_min:nz_max))
@@ -504,14 +459,10 @@ SUBROUTINE Initilize_SFSolver
   WallNormalYdzeta = 0.d0;
   WallNormalZdzeta = 0.d0;
 
-
-  
-  
   ALLOCATE(Heta(nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(HetaDxi(nx_min:nx_max,1:Ny,nz_min:nz_max))  
   ALLOCATE(HetaDeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(HetaDzeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
-
 
   Heta = 0.d0;
   HetaDxi = 0.d0;
@@ -522,41 +473,31 @@ SUBROUTINE Initilize_SFSolver
   ALLOCATE(Y_grid(nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(Z_grid(nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(Hdst(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Hdst_steady(nx_min:nx_max,1:Ny,nz_min:nz_max))
 
   X_grid = 0.d0;
   Y_grid = 0.d0;
   Z_grid = 0.d0;
   Hdst = 0.d0;
-  Hdst_steady = 0.d0;
-  
-  
   
   ALLOCATE(dxdxi(nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(dxdeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(dxdzeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(dxdtau(nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(dydxi(nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(dydeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(dydzeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(dydtau(nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(dzdxi(nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(dzdeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(dzdzeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(dzdtau(nx_min:nx_max,1:Ny,nz_min:nz_max))
 
   dxdxi = 0.d0;
   dxdeta = 0.d0;
   dxdzeta = 0.d0;
-  dxdtau = 0.d0;
   dydxi = 0.d0;
   dydeta = 0.d0;
   dydzeta = 0.d0;
-  dydtau = 0.d0;
   dzdxi = 0.d0;
   dzdeta = 0.d0;
   dzdzeta = 0.d0;
-  dzdtau = 0.d0;
 
   ALLOCATE(dxidx(nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(dxidy(nx_min:nx_max,1:Ny,nz_min:nz_max))
@@ -598,11 +539,6 @@ SUBROUTINE Initilize_SFSolver
   jaco = 0.d0;
   invJacodt = 0.d0;
   
-  ALLOCATE(detadt_invJ(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(detadt_invJdeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  detadt_invJ = 0.d0;
-  detadt_invJdeta = 0.d0; 
-
   ALLOCATE(ax_tau(nx_min:nx_max,nz_min:nz_max))
   ALLOCATE(ay_tau(nx_min:nx_max,nz_min:nz_max))
   ALLOCATE(az_tau(nx_min:nx_max,nz_min:nz_max))
@@ -613,13 +549,11 @@ SUBROUTINE Initilize_SFSolver
 
   ALLOCATE(Ucons0(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(UconsOld(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(UconsNew(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(dUcons0(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(dUcons(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
 
   Ucons0 = 0.d0;
   UconsOld = 0.d0;
-  UconsNew = 0.d0;
   dUcons0 = 0.d0;
   dUcons = 0.d0;
 
@@ -639,42 +573,6 @@ SUBROUTINE Initilize_SFSolver
   P = 0.d0;
   Mu = 0.d0;
 
-
-  
-  ALLOCATE(Rhodxi(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Udxi(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Vdxi(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Wdxi(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Tdxi(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Rhodeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Udeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Vdeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Wdeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Tdeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Rhodzeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Udzeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Vdzeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Wdzeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Tdzeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
-
-  Rhodxi = 0.d0;
-  Udxi = 0.d0;
-  Vdxi = 0.d0;
-  Wdxi = 0.d0;
-  Tdxi = 0.d0;
-  Rhodeta = 0.d0;
-  Udeta = 0.d0;
-  Vdeta = 0.d0;
-  Wdeta = 0.d0;
-  Tdeta = 0.d0;
-  Rhodzeta = 0.d0;
-  Udzeta = 0.d0;
-  Vdzeta = 0.d0;
-  Wdzeta = 0.d0;
-  Tdzeta = 0.d0;
-
-
-  
   ALLOCATE(BigU_Xi(nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(BigU_Eta(nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(BigU_Zeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
@@ -683,16 +581,6 @@ SUBROUTINE Initilize_SFSolver
   BigU_Eta = 0.d0;
   BigU_Zeta = 0.d0;
   
-  
-  
-  ALLOCATE(Cs_Xi(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Cs_Eta(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Cs_Zeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  
-  Cs_Xi = 0.d0;
-  Cs_eta = 0.d0;
-  Cs_Zeta = 0.d0;
-
   ALLOCATE(Rds_Xi(nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(Rds_Eta(nx_min:nx_max,1:Ny,nz_min:nz_max))
   ALLOCATE(Rds_Zeta(nx_min:nx_max,1:Ny,nz_min:nz_max))
@@ -703,166 +591,33 @@ SUBROUTINE Initilize_SFSolver
   Rds_Zeta = 0.d0;
   Rds_Max = 0.d0;
 
-  ALLOCATE(LocalDT(nx_min:nx_max,1:Ny,nz_min:nz_max))
-
-  LocalDT = 0.d0;
+  if (IF_FixedDeltaTime == 2) then
+    ALLOCATE(LocalDT(nx_min:nx_max,1:Ny,nz_min:nz_max))
+    LocalDT = 0.d0;
+  end if
 
   ALLOCATE(Cs(nx_min:nx_max,1:Ny,nz_min:nz_max))
 
   Cs = 0.d0;
 
-  ALLOCATE(Rhodx(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Udx(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Vdx(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Wdx(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Tdx(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Rhody(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Udy(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Vdy(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Wdy(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Tdy(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Rhodz(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Udz(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Vdz(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Wdz(nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Tdz(nx_min:nx_max,1:Ny,nz_min:nz_max))
-
-  Rhodx = 0.d0;
-  Udx = 0.d0;
-  Vdx = 0.d0;
-  Wdx = 0.d0;
-  Tdx = 0.d0;
-  Rhody = 0.d0;
-  Udy = 0.d0;
-  Vdy = 0.d0;
-  Wdy = 0.d0;
-  Tdy = 0.d0;
-  Rhodz = 0.d0;
-  Udz = 0.d0;
-  Vdz = 0.d0;
-  Wdz = 0.d0;
-  Tdz = 0.d0;
-
-  ALLOCATE(invF(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(invG(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(invH(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(visF(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(visG(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(visH(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-
-  invF = 0.d0;
-  invG = 0.d0;
-  invH = 0.d0;
-  visF = 0.d0;
-  visG = 0.d0;
-  visH = 0.d0;
-
-  ALLOCATE(invFhat(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(invGhat(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(invHhat(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(visFhat(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(visGhat(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(visHhat(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-
-  invFhat = 0.d0;
-  invGhat = 0.d0;
-  invHhat = 0.d0;
-  visFhat = 0.d0;
-  visGhat = 0.d0;
-  visHhat = 0.d0;
-  
-
-
-  ALLOCATE(Fp(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Fm(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Gp(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Gm(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Hp(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Hm(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-
-  Fp = 0.d0;
-  Fm = 0.d0;
-  Gp = 0.d0;
-  Gm = 0.d0;
-  Hp = 0.d0;
-  Hm = 0.d0;
-
-  ALLOCATE(Fpdxi(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Fmdxi(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Gpdeta(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Gmdeta(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Hpdzeta(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(Hmdzeta(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-
-  Fpdxi = 0.d0;
-  Fmdxi = 0.d0;
-  Gpdeta= 0.d0;
-  Gmdeta= 0.d0;
-  Hpdzeta = 0.d0;
-  Hmdzeta = 0.d0;
-  
-  ALLOCATE(invFhatdxi_new(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(invGhatdeta_new(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  
-  invFhatdxi_new = 0.d0;
-  invGhatdeta_new = 0.d0;
-  
-  ALLOCATE(visFcdxi(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(visGcdeta(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(visHcdzeta(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-
-  visFcdxi = 0.d0;
-  visGcdeta= 0.d0;
-  visHcdzeta = 0.d0;
-  
-
-
-  ALLOCATE(invFlux(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-  ALLOCATE(visFlux(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-
-  invFlux = 0.d0;
-  visFlux = 0.d0;
-
-
-  
-  ALLOCATE(Cf_Surface(nx_min:nx_max,nz_min:nz_max))
-  ALLOCATE(Stan_Surface(nx_min:nx_max,nz_min:nz_max))
-
-  Cf_Surface = 0.d0;
-  Stan_Surface = 0.d0;
-
   ALLOCATE(ShockVN(nx_min:nx_max,nz_min:nz_max))
   ALLOCATE(ShockH(nx_min:nx_max,nz_min:nz_max))
   ALLOCATE(ShockV(nx_min:nx_max,nz_min:nz_max))
   ALLOCATE(ShockAc(nx_min:nx_max,nz_min:nz_max))
-  ALLOCATE(ShockH0(nx_min:nx_max,nz_min:nz_max))
-  ALLOCATE(ShockV0(nx_min:nx_max,nz_min:nz_max))
   ALLOCATE(dShockH(nx_min:nx_max,nz_min:nz_max))
   ALLOCATE(dShockV(nx_min:nx_max,nz_min:nz_max))
 
   ShockVN = 0.d0;
   ShockH  = 0.d0;
   ShockV  = 0.d0;
-  ShockH0 = 0.d0;
-  ShockV0 = 0.d0;
   dShockH  = 0.d0;
   dShockV  = 0.d0;  
   ShockAc = 0.d0;
 
-  
-  
   ALLOCATE(ShockH_old(nx_min:nx_max,nz_min:nz_max))
   ALLOCATE(ShockV_old(nx_min:nx_max,nz_min:nz_max))
   ShockH_old = 0.d0;
   ShockV_old = 0.d0;
-
-  ALLOCATE(FCV_SHK(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-  ALLOCATE(GCV_SHK(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-  ALLOCATE(HCV_SHK(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-
-  FCV_SHK = 0.d0;
-  GCV_SHK = 0.d0;
-  HCV_SHK = 0.d0;
 
   ALLOCATE(ShockHdxi(nx_min:nx_max,nz_min:nz_max))
   ALLOCATE(ShockVdxi(nx_min:nx_max,nz_min:nz_max))
@@ -874,8 +629,6 @@ SUBROUTINE Initilize_SFSolver
   ShockHdzeta = 0.d0;
   ShockVdzeta = 0.d0;
 
-
-  
   ALLOCATE(ShockNormalX(nx_min:nx_max,nz_min:nz_max))
   ALLOCATE(ShockNormalY(nx_min:nx_max,nz_min:nz_max))
   ALLOCATE(ShockNormalZ(nx_min:nx_max,nz_min:nz_max))
@@ -890,20 +643,10 @@ SUBROUTINE Initilize_SFSolver
   ShockYtau = 0.d0;
   ShockZtau = 0.d0;
 
-  ALLOCATE(LeftEigenVectorsEta(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-
-  LeftEigenVectorsEta = 0.d0;
-
-  ALLOCATE(DIAG(nx_min:nx_max,1:Ny,nz_min:nz_max))
-
-  DIAG = 0.d0;
-
   ! Only the selected steady solver needs its workspace. Unsteady NS always uses RK4.
   if (AnalysisType == Unsteady_NS_Analysis .or. &
       (AnalysisType == Steady_NS_Analysis .and. Select_Kind_Solver == RK4_Methods)) then
     ALLOCATE(dUconsRK1(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(dUconsRK2(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(dUconsRK3(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
     ALLOCATE(ShockAc_RK1(nx_min:nx_max,nz_min:nz_max))
     ALLOCATE(ShockAc_RK2(nx_min:nx_max,nz_min:nz_max))
     ALLOCATE(ShockAc_RK3(nx_min:nx_max,nz_min:nz_max))
@@ -912,8 +655,6 @@ SUBROUTINE Initilize_SFSolver
     ALLOCATE(ShockV_RK3(nx_min:nx_max,nz_min:nz_max))
 
     dUconsRK1 = 0.d0;
-    dUconsRK2 = 0.d0;
-    dUconsRK3 = 0.d0;
     ShockAc_RK1 = 0.d0;
     ShockAc_RK2 = 0.d0;
     ShockAc_RK3 = 0.d0;
@@ -921,53 +662,50 @@ SUBROUTINE Initilize_SFSolver
     ShockV_RK2 = 0.d0;
     ShockV_RK3 = 0.d0;
 
-
   end if
 
   if (AnalysisType == Steady_NS_Analysis .and. Select_Kind_Solver == DPLUR_Methods) then
-    ALLOCATE(DFhatDU(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DGhatDU(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DHhatDU(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(DIAG(nx_min:nx_max,1:Ny,nz_min:nz_max))
+    DIAG = 0.d0;
+    ALLOCATE(Udx(nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(Vdx(nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(Wdx(nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(Tdx(nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(Udy(nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(Vdy(nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(Wdy(nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(Tdy(nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(Udz(nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(Vdz(nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(Wdz(nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(Tdz(nx_min:nx_max,1:Ny,nz_min:nz_max))
+
+    Udx = 0.d0;
+    Vdx = 0.d0;
+    Wdx = 0.d0;
+    Tdx = 0.d0;
+    Udy = 0.d0;
+    Vdy = 0.d0;
+    Wdy = 0.d0;
+    Tdy = 0.d0;
+    Udz = 0.d0;
+    Vdz = 0.d0;
+    Wdz = 0.d0;
+    Tdz = 0.d0;
+    ! Exchange DU and its products, never the local Jacobian blocks or line factors.
+    ALLOCATE(DFhatDU(1:NumVar,1:NumVar,1:nx_local,1:Ny,1:nz_local))
+    ALLOCATE(DGhatDU(1:NumVar,1:NumVar,1:nx_local,1:Ny,1:nz_local))
+    ALLOCATE(DHhatDU(1:NumVar,1:NumVar,1:nx_local,1:Ny,1:nz_local))
 
     DFhatDU = 0.d0;
     DGhatDU = 0.d0;
     DHhatDU = 0.d0;
 
-    ALLOCATE(DvisFhatDp(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DvisFhatDpxi(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DvisFhatDpet(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DvisFhatDpzt(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-
-    DvisFhatDp = 0.d0;
-    DvisFhatDpxi = 0.d0;
-    DvisFhatDpet = 0.d0;
-    DvisFhatDpzt = 0.d0;
-
-    ALLOCATE(DvisGhatDp(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DvisGhatDpxi(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DvisGhatDpet(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DvisGhatDpzt(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-
-    DvisGhatDp = 0.d0;
-    DvisGhatDpxi = 0.d0;
-    DvisGhatDpet = 0.d0;
-    DvisGhatDpzt = 0.d0;
-
-    ALLOCATE(DvisHhatDp(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DvisHhatDpxi(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DvisHhatDpet(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DvisHhatDpzt(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-
-    DvisHhatDp = 0.d0;
-    DvisHhatDpxi = 0.d0;
-    DvisHhatDpet = 0.d0;
-    DvisHhatDpzt = 0.d0;
-
     ! Implicit variables
-    ALLOCATE(DRDH(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DRDV(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DRDHxi(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DRDHzeta(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(DRDH(1:NumVar,1:nx_local,1:Ny,1:nz_local))
+    ALLOCATE(DRDV(1:NumVar,1:nx_local,1:Ny,1:nz_local))
+    ALLOCATE(DRDHxi(1:NumVar,1:nx_local,1:Ny,1:nz_local))
+    ALLOCATE(DRDHzeta(1:NumVar,1:nx_local,1:Ny,1:nz_local))
 
     DRDH = 0.d0;
     DRDV = 0.d0;
@@ -1077,56 +815,29 @@ SUBROUTINE Initilize_SFSolver
     G_IM = 0.d0;
     H_IM = 0.d0;
 
-    ALLOCATE(DF_IMDxi(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DF_IMDeta(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DF_IMDzeta(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-
-    DF_IMDxi = 0.d0;
-    DF_IMDeta = 0.d0;
-    DF_IMDzeta = 0.d0;
-
-    ALLOCATE(DG_IMDxi(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DG_IMDeta(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DG_IMDzeta(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-
-    DG_IMDxi = 0.d0;
-    DG_IMDeta = 0.d0;
-    DG_IMDzeta = 0.d0;
-
-    ALLOCATE(DH_IMDxi(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DH_IMDeta(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(DH_IMDzeta(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-
-    DH_IMDxi = 0.d0;
-    DH_IMDeta = 0.d0;
-    DH_IMDzeta = 0.d0;
-
-    ALLOCATE(DU_Deta(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-
-    DU_Deta = 0.d0;
-
     !这里存储的是三对角块矩阵的LU分解的结果，这里我们分解的形式是单位上三角矩阵和下三角矩阵
-    ALLOCATE(L_LUall(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(D_LUall(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
-    ALLOCATE(U_LUall(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ! The first row has no lower block. The shock row uses separate surface factors.
+    ALLOCATE(L_LUall(1:NumVar,1:NumVar,1:nx_local,2:Ny-1,1:nz_local))
+    ALLOCATE(D_LUall(1:NumVar,1:NumVar,1:nx_local,1:Ny-1,1:nz_local))
+    ALLOCATE(U_LUall(1:NumVar,1:NumVar,1:nx_local,1:Ny-1,1:nz_local))
 
     L_LUall = 0.d0;
     D_LUall = 0.d0;
     U_LUall = 0.d0;
 
-    ALLOCATE(L_LUacUm(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-    ALLOCATE(L_LUacUs(1:NumVar,nx_min:nx_max,nz_min:nz_max))
+    ALLOCATE(L_LUacUm(1:NumVar,1:nx_local,1:nz_local))
+    ALLOCATE(L_LUacUs(1:NumVar,1:nx_local,1:nz_local))
 
     L_LUacUm = 0.d0;
     L_LUacUs = 0.d0;
 
-    ALLOCATE(L_LUacH(nx_min:nx_max,nz_min:nz_max))
-    ALLOCATE(L_LUacD(nx_min:nx_max,nz_min:nz_max))
+    ALLOCATE(L_LUacH(1:nx_local,1:nz_local))
+    ALLOCATE(L_LUacD(1:nx_local,1:nz_local))
 
     L_LUacH = 0.d0;
     L_LUacD = 0.d0;
 
-    ALLOCATE(IPIV(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(IPIV(1:NumVar,1:nx_local,1:Ny-1,1:nz_local))
     ! IPIV是存储对应的lapack中的LU分解的整数指标矩阵
     IPIV = 0;
 
@@ -1136,10 +847,9 @@ SUBROUTINE Initilize_SFSolver
     ADU = 0.d0;
     CDU = 0.d0;
 
-    ALLOCATE(DPLUR_RHS(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(DPLUR_RHS(1:NumVar,1:nx_local,1:Ny,1:nz_local))
 
     DPLUR_RHS = 0.d0;
-
 
     ALLOCATE(DH_xi(nx_min:nx_max,nz_min:nz_max))
     ALLOCATE(DH_zeta(nx_min:nx_max,nz_min:nz_max))
@@ -1154,8 +864,6 @@ SUBROUTINE Initilize_SFSolver
     ALLOCATE(CO_AC_UT(1:NumVar,nx_min:nx_max,nz_min:nz_max))
 
     CO_AC_UT = 0.d0;
-
-
 
     ALLOCATE(ADUSDH(1:NumVar,nx_min:nx_max,nz_min:nz_max))
     ALLOCATE(BDUSDH(1:NumVar,nx_min:nx_max,nz_min:nz_max))
@@ -1181,55 +889,17 @@ SUBROUTINE Initilize_SFSolver
     BDUSDHzeta = 0.d0;
     CDUSDHzeta = 0.d0;
 
-    ALLOCATE(ADUSDH_xi(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-    ALLOCATE(CDUSDH_xi(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-    ALLOCATE(ADUSDH_zeta(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-    ALLOCATE(CDUSDH_zeta(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-
-    ADUSDH_xi = 0.d0;
-    CDUSDH_xi = 0.d0;
-    ADUSDH_zeta = 0.d0;
-    CDUSDH_zeta = 0.d0;
-
-    ALLOCATE(ADUSDHxi_xi(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-    ALLOCATE(CDUSDHxi_xi(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-    ALLOCATE(ADUSDHxi_zeta(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-    ALLOCATE(CDUSDHxi_zeta(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-
-    ADUSDHxi_xi = 0.d0;
-    CDUSDHxi_xi = 0.d0;
-    ADUSDHxi_zeta = 0.d0;
-    CDUSDHxi_zeta = 0.d0;
-
-    ALLOCATE(ADUSDHzeta_xi(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-    ALLOCATE(CDUSDHzeta_xi(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-    ALLOCATE(ADUSDHzeta_zeta(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-    ALLOCATE(CDUSDHzeta_zeta(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-
-    ADUSDHzeta_xi = 0.d0;
-    CDUSDHzeta_xi = 0.d0;
-    ADUSDHzeta_zeta = 0.d0;
-    CDUSDHzeta_zeta = 0.d0;
-
     ALLOCATE(ADUSDV(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-    ALLOCATE(ADUSDV_xi(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-    ALLOCATE(ADUSDV_zeta(1:NumVar,nx_min:nx_max,nz_min:nz_max))
 
     ADUSDV = 0.d0;
-    ADUSDV_xi = 0.d0;
-    ADUSDV_zeta = 0.d0;
 
     ALLOCATE(BDUSDV(1:NumVar,nx_min:nx_max,nz_min:nz_max))
 
     BDUSDV = 0.d0;
 
     ALLOCATE(CDUSDV(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-    ALLOCATE(CDUSDV_xi(1:NumVar,nx_min:nx_max,nz_min:nz_max))
-    ALLOCATE(CDUSDV_zeta(1:NumVar,nx_min:nx_max,nz_min:nz_max))
 
     CDUSDV = 0.d0;
-    CDUSDV_xi = 0.d0;
-    CDUSDV_zeta = 0.d0;
   end if
 
   if (AnalysisType == Steady_NS_Analysis .and. Select_Kind_Solver == GMRES_Methods) then
@@ -1242,6 +912,10 @@ SUBROUTINE Initilize_SFSolver
 
   !
 
+  ! Only the perturbation and LNS paths read the steady reference fields.
+  if (AnalysisType /= Steady_NS_Analysis) then
+    ALLOCATE(Hdst_steady(nx_min:nx_max,1:Ny,nz_min:nz_max))
+    Hdst_steady = 0.d0
     ALLOCATE(Rho0(nx_min:nx_max,1:Ny,nz_min:nz_max))
     ALLOCATE(U0(nx_min:nx_max,1:Ny,nz_min:nz_max))
     ALLOCATE(V0(nx_min:nx_max,1:Ny,nz_min:nz_max))
@@ -1255,6 +929,7 @@ SUBROUTINE Initilize_SFSolver
     W0 = 0.d0;
     P0 = 0.d0;
     T0 = 0.d0;
+  end if
     
     !ALLOCATE(Ucons0_steady(1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
     !ALLOCATE(x_grid_steady(nx_min:nx_max,1:Ny,nz_min:nz_max))
@@ -1532,57 +1207,45 @@ SUBROUTINE Finilize_SFSolver
   deallocate(WallNormalXdxi,WallNormalYdxi,WallNormalZdxi)
   deallocate(WallNormalXdzeta,WallNormalYdzeta,WallNormalZdzeta)
   deallocate(Heta,HetaDxi,HetaDeta,HetaDzeta)
-  deallocate(X_grid,Y_grid,Z_grid,Hdst,Hdst_steady)
-  deallocate(dxdxi,dxdeta,dxdzeta,dxdtau)
-  deallocate(dydxi,dydeta,dydzeta,dydtau)
-  deallocate(dzdxi,dzdeta,dzdzeta,dzdtau)
+  deallocate(X_grid,Y_grid,Z_grid,Hdst)
+  if (allocated(Hdst_steady)) deallocate(Hdst_steady)
+  deallocate(dxdxi,dxdeta,dxdzeta)
+  deallocate(dydxi,dydeta,dydzeta)
+  deallocate(dzdxi,dzdeta,dzdzeta)
   deallocate(dxidx,dxidy,dxidz,dxidt)
   deallocate(detadx,detady,detadz,detadt)
   deallocate(dzetadx,dzetady,dzetadz,dzetadt)
   deallocate(nablaxi,nablaeta,nablazeta)
   deallocate(jaco,invJacodt)
-  deallocate(detadt_invJ,detadt_invJdeta)
   deallocate(ax_tau,ay_tau,az_tau)
-  deallocate(Ucons0,UconsOld,UconsNew)
+  deallocate(Ucons0,UconsOld)
   deallocate(dUcons0,dUcons)
   deallocate(Rho,U,V,W,T,P,Mu)
   deallocate(BigU_Xi,BigU_Eta,BigU_Zeta)
-  deallocate(Cs_Xi,Cs_Eta,Cs_Zeta)
   deallocate(Rds_Xi,Rds_Eta,Rds_Zeta,Rds_Max)
-  deallocate(LocalDT)
+  if (allocated(LocalDT)) deallocate(LocalDT)
   deallocate(Cs)
-  deallocate(Rhodx,Udx,Vdx,Wdx,Tdx)
-  deallocate(Rhody,Udy,Vdy,Wdy,Tdy)
-  deallocate(Rhodz,Udz,Vdz,Wdz,Tdz)
-  deallocate(Rhodxi,Udxi,Vdxi,Wdxi,Tdxi)
-  deallocate(Rhodeta,Udeta,Vdeta,Wdeta,Tdeta)
-  deallocate(Rhodzeta,Udzeta,Vdzeta,Wdzeta,Tdzeta)
 
-  deallocate(invF,invG,invH,visF,visG,visH)
-  deallocate(invFhat,invGhat,invHhat,visFhat,visGhat,visHhat)
-  deallocate(Fp,Fm,Gp,Gm,Hp,Hm)
-  deallocate(Fpdxi,Fmdxi,Gpdeta,Gmdeta,Hpdzeta,Hmdzeta)
-  deallocate(invFhatdxi_new,invGhatdeta_new)
-  deallocate(visFcdxi,visGcdeta,visHcdzeta)
-  deallocate(invFlux,visFlux)
-  deallocate(Cf_Surface,Stan_Surface)
-  deallocate(ShockVN,ShockH,ShockV,ShockAc,ShockH0,ShockV0,dShockH,dShockV)
+  deallocate(ShockVN,ShockH,ShockV,ShockAc,dShockH,dShockV)
   deallocate(ShockH_old,ShockV_old)
-  deallocate(FCV_SHK,GCV_SHK,HCV_SHK)
   deallocate(ShockHdxi,ShockVdxi,ShockHdzeta,ShockVdzeta)
   deallocate(ShockNormalX,ShockNormalY,ShockNormalZ,ShockXtau,ShockYtau,ShockZtau)
-  deallocate(LeftEigenVectorsEta)
-  deallocate(DIAG)
+  if (allocated(DIAG)) deallocate(DIAG)
   if (allocated(dUconsRK1)) then
-    deallocate(dUconsRK1,dUconsRK2,dUconsRK3)
+    deallocate(dUconsRK1)
     deallocate(ShockAc_RK1,ShockAc_RK2,ShockAc_RK3)
     deallocate(ShockV_RK1,ShockV_RK2,ShockV_RK3)
   end if
-  if (allocated(DFhatDU)) then
-    deallocate(DFhatDU,DGhatDU,DHhatDU)
+  if (allocated(DvisFhatDp)) then
     deallocate(DvisFhatDp,DvisFhatDpxi,DvisFhatDpet,DvisFhatDpzt)
     deallocate(DvisGhatDp,DvisGhatDpxi,DvisGhatDpet,DvisGhatDpzt)
     deallocate(DvisHhatDp,DvisHhatDpxi,DvisHhatDpet,DvisHhatDpzt)
+  end if
+  if (allocated(DFhatDU)) then
+    deallocate(Udx,Vdx,Wdx,Tdx)
+    deallocate(Udy,Vdy,Wdy,Tdy)
+    deallocate(Udz,Vdz,Wdz,Tdz)
+    deallocate(DFhatDU,DGhatDU,DHhatDU)
     deallocate(DRDH,DRDV,DRDHxi,DRDHzeta)
     deallocate(ShockAcdH,ShockAcdHdxi,ShockAcdHdzeta)
     deallocate(ShockAcdV,ShockAcdVdxi,ShockAcdVdzeta)
@@ -1597,10 +1260,6 @@ SUBROUTINE Finilize_SFSolver
     deallocate(DzetaxJDHxi, DzetayJDHxi, DzetazJDHxi)
     deallocate(DxixJDHzeta, DxiyJDHzeta, DxizJDHzeta)
     deallocate(F_IM, G_IM, H_IM)
-    deallocate(DF_IMDxi, DF_IMDeta, DF_IMDzeta)
-    deallocate(DG_IMDxi, DG_IMDeta, DG_IMDzeta)
-    deallocate(DH_IMDxi, DH_IMDeta, DH_IMDzeta)
-    deallocate(DU_Deta)
     deallocate(L_LUall,D_LUall,U_LUall)
     deallocate(L_LUacUm,L_LUacUs)
     deallocate(L_LUacH,L_LUacD)
@@ -1612,25 +1271,13 @@ SUBROUTINE Finilize_SFSolver
     deallocate( ADUSDH,BDUSDH,CDUSDH)
     deallocate( ADUSDHxi,BDUSDHxi,CDUSDHxi)
     deallocate( ADUSDHzeta,BDUSDHzeta,CDUSDHzeta)
-    deallocate( ADUSDH_xi,CDUSDH_xi)
-    deallocate( ADUSDH_zeta,CDUSDH_zeta)
-    deallocate( ADUSDHxi_xi,CDUSDHxi_xi)
-    deallocate( ADUSDHxi_zeta,CDUSDHxi_zeta)
-    deallocate( ADUSDHzeta_xi,CDUSDHzeta_xi)
-    deallocate( ADUSDHzeta_zeta,CDUSDHzeta_zeta)
-    deallocate( ADUSDV,ADUSDV_xi,ADUSDV_zeta)
+    deallocate( ADUSDV)
     deallocate( BDUSDV)
-    deallocate( CDUSDV,CDUSDV_xi,CDUSDV_zeta)
+    deallocate( CDUSDV)
   end if
   if (allocated(RHS_Krylov)) deallocate(RHS_Krylov,DeltaSolu)
 
-    
-    DEALLOCATE(Rho0)
-    DEALLOCATE(U0)
-    DEALLOCATE(V0)
-    DEALLOCATE(W0)
-    DEALLOCATE(P0)
-    DEALLOCATE(T0)
+  if (allocated(Rho0)) deallocate(Rho0,U0,V0,W0,P0,T0)
     
   if(AnalysisType == LNS_Analysis) then     
         

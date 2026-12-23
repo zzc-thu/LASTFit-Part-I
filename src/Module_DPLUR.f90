@@ -105,9 +105,10 @@ subroutine JacobiMatInv_CPG
   mat_I(4,4) = 1.0_rk;
   mat_I(5,5) = 1.0_rk;
 
-  do kc = 1-overLAP, nz_local+overLAP
+  ! Only products of these blocks participate in halo exchanges.
+  do kc = 1, nz_local
     do jc = 1, Ny
-      do ic = 1-overLAP,nx_local+overLAP
+      do ic = 1, nx_local
         ! local sound speed
         local_Cs = Cs(ic,jc,kc); 
 
@@ -221,6 +222,45 @@ subroutine JacobiMat_TSL_CPG_approximation
 end subroutine JacobiMat_TSL_CPG_approximation
 
 ! 注意粘性通量不能像无粘性项那样写成其次项的形式
+  ! Only the optional viscous Jacobian needs these twelve full 5x5 fields.
+  subroutine ensure_viscous_jacobian()
+    integer(ik) :: nx_min, nx_max, nz_min, nz_max
+    if (allocated(DvisFhatDp)) return
+    nx_min = 1-overLap
+    nx_max = nx_local+overLap
+    nz_min = 1-overLap
+    nz_max = nz_local+overLap
+    ALLOCATE(DvisFhatDp(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(DvisFhatDpxi(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(DvisFhatDpet(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(DvisFhatDpzt(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+
+    DvisFhatDp = 0.d0;
+    DvisFhatDpxi = 0.d0;
+    DvisFhatDpet = 0.d0;
+    DvisFhatDpzt = 0.d0;
+
+    ALLOCATE(DvisGhatDp(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(DvisGhatDpxi(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(DvisGhatDpet(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(DvisGhatDpzt(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+
+    DvisGhatDp = 0.d0;
+    DvisGhatDpxi = 0.d0;
+    DvisGhatDpet = 0.d0;
+    DvisGhatDpzt = 0.d0;
+
+    ALLOCATE(DvisHhatDp(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(DvisHhatDpxi(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(DvisHhatDpet(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+    ALLOCATE(DvisHhatDpzt(1:NumVar,1:NumVar,nx_min:nx_max,1:Ny,nz_min:nz_max))
+
+    DvisHhatDp = 0.d0;
+    DvisHhatDpxi = 0.d0;
+    DvisHhatDpet = 0.d0;
+    DvisHhatDpzt = 0.d0;
+  end subroutine ensure_viscous_jacobian
+
 subroutine JacobiMatVis_CPG
   implicit none
   integer( kind = ik ):: ic,jc,kc
@@ -255,6 +295,7 @@ subroutine JacobiMatVis_CPG
   real(kind = rk), dimension(NumVar,NumVar) :: DvisFhatDpz,DvisGhatDpz,DvisHhatDpz
   
   ! local mat initialization
+    call ensure_viscous_jacobian()
   mat_UtoCV = 0.0_rk;
   dFvdP = 0.0_rk; dGvdP = 0.0_rk; dHvdP = 0.0_rk;
   dFvdPx = 0.0_rk; dGvdPx = 0.0_rk; dHvdPx = 0.0_rk;
@@ -1249,18 +1290,15 @@ subroutine Calculate_GeneralJacobian
   use SF_CFD_Global,   only: nx_local,Ny,nz_local
 
   ! arrays and subs
-  use SF_CFD_Global,   only: Jaco, DJDH, dUcons0, invF, visF, invG, visG, invH, visH,&
-                        &  Ucons0, F_IM, G_IM, H_IM, DF_IMDxi, DF_IMDeta, DF_IMDzeta,&
-                        &  DG_IMDxi, DG_IMDeta, DG_IMDzeta, DH_IMDxi, DH_IMDeta, DH_IMDzeta,&
-                        &  DU_Deta,DJDHxi, DJDHzeta, DRDH, DRDHxi, DRDHzeta, DRDV, DetatJDV,&
+  use SF_CFD_Global,   only: Jaco, DJDH, dUcons0,&
+                        &  Ucons0, F_IM, G_IM, H_IM,&
+                        &  DJDHxi, DJDHzeta, DRDH, DRDHxi, DRDHzeta, DRDV, DetatJDV,&
                         &  DxixJDH, DxiyJDH, DxizJDH, DetaxJDH, DetayJDH, DetazJDH,&
                         &  DzetaxJDH, DzetayJDH, DzetazJDH, DetatJDH, DetaxJDHxi, DzetaxJDHxi,&
                         &  DetatJDHxi,DetayJDHxi,DzetayJDHxi,DetazJDHxi,DzetazJDHxi,DxixJDHzeta,&
                         &  DetaxJDHzeta,DxiyJDHzeta,DetayJDHzeta,DxizJDHzeta,DetazJDHzeta,DetatJDHzeta,&
                         &  ADUSDH,BDUSDH,CDUSDH,ADUSDHxi,BDUSDHxi,CDUSDHxi,ADUSDHzeta,BDUSDHzeta,CDUSDHzeta,&
-                        &  ADUSDH_xi,CDUSDH_xi,ADUSDH_zeta,CDUSDH_zeta,ADUSDHxi_xi,CDUSDHxi_xi,&
-                        &  ADUSDHxi_zeta,CDUSDHxi_zeta,ADUSDHzeta_xi,CDUSDHzeta_xi,ADUSDHzeta_zeta,CDUSDHzeta_zeta,&
-                        &  ADUSDV,BDUSDV,CDUSDV,ADUSDV_xi,CDUSDV_xi,ADUSDV_zeta,CDUSDV_zeta
+                        &  ADUSDV,BDUSDV,CDUSDV
   use FD5_Order,       only: BC1,BC2,BC3,CO_FD_Center
   
   ! subroutines and functions
@@ -1272,6 +1310,7 @@ subroutine Calculate_GeneralJacobian
 
 
   integer( kind = ik ):: ic,jc,kc,iVar,kk
+  real(rk), allocatable :: surface_in(:,:), surface_xi(:,:), surface_zeta(:,:)
   ! Calculate dR/dU,dR/dH,dR/dV,dR/dHxi,dR/dHzeta.dR/dVxi,dR/dVzeta
   ! 实际上这里计算的就是-dR/dH,-dR/dHxi,-dR/dHzeta,-dR/dV,-dR/dVxi,-dR/dVzeta
   ! 需要额外注意的是边界条件的问题，理论上来说我们并不需要计算边界处的R和相关导数项
@@ -1300,118 +1339,118 @@ subroutine Calculate_GeneralJacobian
     enddo
    enddo
    
-   F_IM = invF - visF   
-   G_IM = invG - visG
-   H_IM = invH - visH
    
-   ! Calculate the
-   ! DF_IMDxi, DF_IMDeta, DF_IMDzeta
-   ! DG_IMDxi, DG_IMDeta, DG_IMDzeta
-   ! DH_IMDxi, DH_IMDeta, DH_IMDzeta
-   ! DU_Deta 
-
    call sf_halo_vector(F_IM,nx_local,Ny,nz_local,overlap,1)
    call sf_halo_vector(G_IM,nx_local,Ny,nz_local,overlap,1)
    call sf_halo_vector(H_IM,nx_local,Ny,nz_local,overlap,1)
    ! The eta derivative reads only the local wall-normal line.
 
-   call Cal_Deri_Dxi_5th_ce_numvar(      DF_IMDxi,  F_IM)
-   call Cal_Deri_Deta_5th_ce_numvar(     DF_IMDeta, F_IM)
-   call Cal_Deri_Dzeta_5th_ce_per_numvar(DF_IMDzeta,F_IM)
+   ! Only the Jacobian assembly needs these ten halo-sized derivative fields.
+   ! Keep them out of the residual evaluation and the subsequent line sweeps.
+   block
+     real(rk), allocatable, dimension(:,:,:,:) :: DF_IMDxi, DF_IMDeta, DF_IMDzeta
+     real(rk), allocatable, dimension(:,:,:,:) :: DG_IMDxi, DG_IMDeta, DG_IMDzeta
+     real(rk), allocatable, dimension(:,:,:,:) :: DH_IMDxi, DH_IMDeta, DH_IMDzeta, DU_Deta
+     allocate(DF_IMDxi, DF_IMDeta, DF_IMDzeta, DG_IMDxi, DG_IMDeta, DG_IMDzeta, &
+              DH_IMDxi, DH_IMDeta, DH_IMDzeta, DU_Deta, mold=F_IM)
+     call Cal_Deri_Dxi_5th_ce_numvar(      DF_IMDxi,  F_IM)
+     call Cal_Deri_Deta_5th_ce_numvar(     DF_IMDeta, F_IM)
+     call Cal_Deri_Dzeta_5th_ce_per_numvar(DF_IMDzeta,F_IM)
 
-   call Cal_Deri_Dxi_5th_ce_numvar(      DG_IMDxi,  G_IM)
-   call Cal_Deri_Deta_5th_ce_numvar(     DG_IMDeta, G_IM)
-   call Cal_Deri_Dzeta_5th_ce_per_numvar(DG_IMDzeta,G_IM)
-   
-   call Cal_Deri_Dxi_5th_ce_numvar(      DH_IMDxi,  H_IM)
-   call Cal_Deri_Deta_5th_ce_numvar(     DH_IMDeta, H_IM)
-   call Cal_Deri_Dzeta_5th_ce_per_numvar(DH_IMDzeta,H_IM)
-   
-   call Cal_Deri_Deta_5th_ce_numvar(     DU_Deta, Ucons0)
-   
-   do kc = 1, nz_local
-    do jc = 1, Ny
-     do ic = 1, nx_local
-      do iVar = 1, NumVar
-         DRDH(iVar,ic,jc,kc) = DRDH(iVar,ic,jc,kc) + & 
-        (    DxixJDH(ic,jc,kc) *   DF_IMDxi(iVar,ic,jc,kc) &
-        &+  DetaxJDH(ic,jc,kc) *  DF_IMDeta(iVar,ic,jc,kc) &
-        &+ DzetaxJDH(ic,jc,kc) * DF_IMDzeta(iVar,ic,jc,kc) &
-        &+   DxiyJDH(ic,jc,kc) *   DG_IMDxi(iVar,ic,jc,kc) &
-        &+  DetayJDH(ic,jc,kc) *  DG_IMDeta(iVar,ic,jc,kc) &
-        &+ DzetayJDH(ic,jc,kc) * DG_IMDzeta(iVar,ic,jc,kc) &
-        &+   DxizJDH(ic,jc,kc) *   DH_IMDxi(iVar,ic,jc,kc) &
-        &+  DetazJDH(ic,jc,kc) *  DH_IMDeta(iVar,ic,jc,kc) &
-        &+ DzetazJDH(ic,jc,kc) * DH_IMDzeta(iVar,ic,jc,kc) &
-        &+  DetatJDH(ic,jc,kc) *    DU_Deta(iVar,ic,jc,kc)) * Jaco(ic,jc,kc)
+     call Cal_Deri_Dxi_5th_ce_numvar(      DG_IMDxi,  G_IM)
+     call Cal_Deri_Deta_5th_ce_numvar(     DG_IMDeta, G_IM)
+     call Cal_Deri_Dzeta_5th_ce_per_numvar(DG_IMDzeta,G_IM)
+
+     call Cal_Deri_Dxi_5th_ce_numvar(      DH_IMDxi,  H_IM)
+     call Cal_Deri_Deta_5th_ce_numvar(     DH_IMDeta, H_IM)
+     call Cal_Deri_Dzeta_5th_ce_per_numvar(DH_IMDzeta,H_IM)
+
+     call Cal_Deri_Deta_5th_ce_numvar(     DU_Deta, Ucons0)
+
+     do kc = 1, nz_local
+      do jc = 1, Ny
+       do ic = 1, nx_local
+        do iVar = 1, NumVar
+           DRDH(iVar,ic,jc,kc) = DRDH(iVar,ic,jc,kc) + &
+          (    DxixJDH(ic,jc,kc) *   DF_IMDxi(iVar,ic,jc,kc) &
+          &+  DetaxJDH(ic,jc,kc) *  DF_IMDeta(iVar,ic,jc,kc) &
+          &+ DzetaxJDH(ic,jc,kc) * DF_IMDzeta(iVar,ic,jc,kc) &
+          &+   DxiyJDH(ic,jc,kc) *   DG_IMDxi(iVar,ic,jc,kc) &
+          &+  DetayJDH(ic,jc,kc) *  DG_IMDeta(iVar,ic,jc,kc) &
+          &+ DzetayJDH(ic,jc,kc) * DG_IMDzeta(iVar,ic,jc,kc) &
+          &+   DxizJDH(ic,jc,kc) *   DH_IMDxi(iVar,ic,jc,kc) &
+          &+  DetazJDH(ic,jc,kc) *  DH_IMDeta(iVar,ic,jc,kc) &
+          &+ DzetazJDH(ic,jc,kc) * DH_IMDzeta(iVar,ic,jc,kc) &
+          &+  DetatJDH(ic,jc,kc) *    DU_Deta(iVar,ic,jc,kc)) * Jaco(ic,jc,kc)
+        enddo
+       enddo
       enddo
      enddo
-    enddo
-   enddo
-   
-   ! Surface Boundary modifications
-   jc = 1;
-   DO kc = 1, nz_local
-     DO ic = 1, nx_local
-       DO iVar = 2, NumVar ! 考虑到连续性方程的作用，壁面处的速度为0
-         DRDH(iVar,ic,jc,kc) = 0.d0; 
+
+     ! Surface Boundary modifications
+     jc = 1;
+     DO kc = 1, nz_local
+       DO ic = 1, nx_local
+         DO iVar = 2, NumVar ! 考虑到连续性方程的作用，壁面处的速度为0
+           DRDH(iVar,ic,jc,kc) = 0.d0;
+         ENDDO
        ENDDO
      ENDDO
-   ENDDO
 
-  ! ============================ dR/dHxi ============================
-  ! DRDHxi
-  ! DetaxJDHxi,  DetayJDHxi,  DetazJDHxi,  DetatJDHxi
-  ! DzetaxJDHxi, DzetayJDHxi, DzetazJDHxi
-  ! =================================================================
-   do kc = 1, nz_local
-    do jc = 2, Ny   ! Here, we do not need to calculate the surface
-     do ic = 1, nx_local
-      do iVar = 1, NumVar
-         DRDHxi(iVar,ic,jc,kc) = DRDHxi(iVar,ic,jc,kc) + & 
-        (   DetaxJDHxi(ic,jc,kc) *  DF_IMDeta(iVar,ic,jc,kc) &
-        &+ DzetaxJDHxi(ic,jc,kc) * DF_IMDzeta(iVar,ic,jc,kc) &
-        &+  DetayJDHxi(ic,jc,kc) *  DG_IMDeta(iVar,ic,jc,kc) &
-        &+ DzetayJDHxi(ic,jc,kc) * DG_IMDzeta(iVar,ic,jc,kc) &
-        &+  DetazJDHxi(ic,jc,kc) *  DH_IMDeta(iVar,ic,jc,kc) &
-        &+ DzetazJDHxi(ic,jc,kc) * DH_IMDzeta(iVar,ic,jc,kc) &
-        &+  DetatJDHxi(ic,jc,kc) *    DU_Deta(iVar,ic,jc,kc)) * Jaco(ic,jc,kc)
+    ! ============================ dR/dHxi ============================
+    ! DRDHxi
+    ! DetaxJDHxi,  DetayJDHxi,  DetazJDHxi,  DetatJDHxi
+    ! DzetaxJDHxi, DzetayJDHxi, DzetazJDHxi
+    ! =================================================================
+     do kc = 1, nz_local
+      do jc = 2, Ny   ! Here, we do not need to calculate the surface
+       do ic = 1, nx_local
+        do iVar = 1, NumVar
+           DRDHxi(iVar,ic,jc,kc) = DRDHxi(iVar,ic,jc,kc) + &
+          (   DetaxJDHxi(ic,jc,kc) *  DF_IMDeta(iVar,ic,jc,kc) &
+          &+ DzetaxJDHxi(ic,jc,kc) * DF_IMDzeta(iVar,ic,jc,kc) &
+          &+  DetayJDHxi(ic,jc,kc) *  DG_IMDeta(iVar,ic,jc,kc) &
+          &+ DzetayJDHxi(ic,jc,kc) * DG_IMDzeta(iVar,ic,jc,kc) &
+          &+  DetazJDHxi(ic,jc,kc) *  DH_IMDeta(iVar,ic,jc,kc) &
+          &+ DzetazJDHxi(ic,jc,kc) * DH_IMDzeta(iVar,ic,jc,kc) &
+          &+  DetatJDHxi(ic,jc,kc) *    DU_Deta(iVar,ic,jc,kc)) * Jaco(ic,jc,kc)
+        enddo
+       enddo
       enddo
      enddo
-    enddo
-   enddo
-  
-  ! ============================ dR/dHzeta ============================
-  ! DetaxJDHzeta,DetayJDHzeta,DetazJDHzeta,DetatJDHzeta
-  ! DxixJDHzeta, DxiyJDHzeta, DxizJDHzeta
-  ! =================================================================
-   do kc = 1, nz_local
-    do jc = 2, Ny  ! Here, we do not need to calculate the surface
-     do ic = 1, nx_local
-      do iVar = 1, NumVar
-         DRDHzeta(iVar,ic,jc,kc) = DRDHzeta(iVar,ic,jc,kc) + & 
-        (    DxixJDHzeta(ic,jc,kc) *  DF_IMDxi(iVar,ic,jc,kc) &
-        &+  DetaxJDHzeta(ic,jc,kc) * DF_IMDeta(iVar,ic,jc,kc) &
-        &+   DxiyJDHzeta(ic,jc,kc) *  DG_IMDxi(iVar,ic,jc,kc) &
-        &+  DetayJDHzeta(ic,jc,kc) * DG_IMDeta(iVar,ic,jc,kc) &
-        &+   DxizJDHzeta(ic,jc,kc) *  DH_IMDxi(iVar,ic,jc,kc) &
-        &+  DetazJDHzeta(ic,jc,kc) * DH_IMDeta(iVar,ic,jc,kc) &
-        &+  DetatJDHzeta(ic,jc,kc) *   DU_Deta(iVar,ic,jc,kc)) * Jaco(ic,jc,kc)
-      enddo
-     enddo
-    enddo
-   enddo
 
-  ! ============================ dR/dV ============================
-   do kc = 1, nz_local
-    do jc = 2, Ny
-     do ic = 1, nx_local
-      do iVar = 1, NumVar
-        DRDV(iVar,ic,jc,kc) = - DetatJDV(ic,jc,kc) * DU_Deta(iVar,ic,jc,kc) * Jaco(ic,jc,kc)
+    ! ============================ dR/dHzeta ============================
+    ! DetaxJDHzeta,DetayJDHzeta,DetazJDHzeta,DetatJDHzeta
+    ! DxixJDHzeta, DxiyJDHzeta, DxizJDHzeta
+    ! =================================================================
+     do kc = 1, nz_local
+      do jc = 2, Ny  ! Here, we do not need to calculate the surface
+       do ic = 1, nx_local
+        do iVar = 1, NumVar
+           DRDHzeta(iVar,ic,jc,kc) = DRDHzeta(iVar,ic,jc,kc) + &
+          (    DxixJDHzeta(ic,jc,kc) *  DF_IMDxi(iVar,ic,jc,kc) &
+          &+  DetaxJDHzeta(ic,jc,kc) * DF_IMDeta(iVar,ic,jc,kc) &
+          &+   DxiyJDHzeta(ic,jc,kc) *  DG_IMDxi(iVar,ic,jc,kc) &
+          &+  DetayJDHzeta(ic,jc,kc) * DG_IMDeta(iVar,ic,jc,kc) &
+          &+   DxizJDHzeta(ic,jc,kc) *  DH_IMDxi(iVar,ic,jc,kc) &
+          &+  DetazJDHzeta(ic,jc,kc) * DH_IMDeta(iVar,ic,jc,kc) &
+          &+  DetatJDHzeta(ic,jc,kc) *   DU_Deta(iVar,ic,jc,kc)) * Jaco(ic,jc,kc)
+        enddo
+       enddo
       enddo
      enddo
-    enddo
-   enddo
+
+    ! ============================ dR/dV ============================
+     do kc = 1, nz_local
+      do jc = 2, Ny
+       do ic = 1, nx_local
+        do iVar = 1, NumVar
+          DRDV(iVar,ic,jc,kc) = - DetatJDV(ic,jc,kc) * DU_Deta(iVar,ic,jc,kc) * Jaco(ic,jc,kc)
+        enddo
+       enddo
+      enddo
+     enddo
+   end block
 
   ! ============================ dR/dVxi ============================
   ! =========================== dR/dVzeta ===========================
@@ -1484,39 +1523,13 @@ call sf_halo_x_surface_vector(ADUSDH,nx_local,nz_local,overlap,-1)
 call sf_halo_x_surface_vector(ADUSDHxi,nx_local,nz_local,overlap,1)
 call sf_halo_x_surface_vector(ADUSDHzeta,nx_local,nz_local,overlap,-1)
 call sf_halo_x_surface_vector(ADUSDV,nx_local,nz_local,overlap,-1)
-   DO iVar = 1, NumVar
-     call Cal_Deri_SurfDxi_5th_ce(  ADUSDH_xi(iVar,:,:),  ADUSDH(iVar,:,:))
-     call Cal_Deri_SurfDzeta_5th_ce(CDUSDH_zeta(iVar,:,:),CDUSDH(iVar,:,:))
-
-
-     call Cal_Deri_SurfDxi_5th_ce(  ADUSDHxi_xi(iVar,:,:),  ADUSDHxi(iVar,:,:))
-     call Cal_Deri_SurfDzeta_5th_ce(CDUSDHxi_zeta(iVar,:,:),CDUSDHxi(iVar,:,:))
-
-
-     call Cal_Deri_SurfDxi_5th_ce(  ADUSDHzeta_xi(iVar,:,:),  ADUSDHzeta(iVar,:,:))
-     call Cal_Deri_SurfDzeta_5th_ce(CDUSDHzeta_zeta(iVar,:,:),CDUSDHzeta(iVar,:,:))
-     
-
-      call Cal_Deri_SurfDxi_5th_ce(  ADUSDV_xi(iVar,:,:),  ADUSDV(iVar,:,:))
-      call Cal_Deri_SurfDzeta_5th_ce(CDUSDV_zeta(iVar,:,:),CDUSDV(iVar,:,:))
-   ENDDO
-
-   ! xi方向和zeta方向上的修正
-   jc = Ny
-   DO kc = 1, nz_local
-     DO ic = 1, nx_local
-       DO iVar = 1, NumVar
-         DRDH(iVar,ic,Ny,kc) = DRDH(iVar,ic,Ny,kc) + &
-                        & ADUSDH_xi(iVar,ic,kc) +     CDUSDH_zeta(iVar,ic,kc)
-         DRDHxi(iVar,ic,Ny,kc) = DRDHxi(iVar,ic,Ny,kc) + &
-                      & ADUSDHxi_xi(iVar,ic,kc) +   CDUSDHxi_zeta(iVar,ic,kc)
-         DRDHzeta(iVar,ic,Ny,kc) = DRDHzeta(iVar,ic,Ny,kc) + &
-                    & ADUSDHzeta_xi(iVar,ic,kc) + CDUSDHzeta_zeta(iVar,ic,kc)
-         DRDV(iVar,ic,Ny,kc) = DRDV(iVar,ic,Ny,kc) + &
-                    & ADUSDV_xi(iVar,ic,kc) +     CDUSDV_zeta(iVar,ic,kc)
-       ENDDO
-     ENDDO
-   ENDDO
+   ! Share three contiguous planes across all components and all four corrections.
+   allocate(surface_in, surface_xi, surface_zeta, mold=ShockH)
+   call add_surface_derivatives(DRDH,     ADUSDH,     CDUSDH)
+   call add_surface_derivatives(DRDHxi,   ADUSDHxi,   CDUSDHxi)
+   call add_surface_derivatives(DRDHzeta, ADUSDHzeta, CDUSDHzeta)
+   call add_surface_derivatives(DRDV,     ADUSDV,     CDUSDV)
+   deallocate(surface_in, surface_xi, surface_zeta)
 
    ! Ny
    DO kc = 1, nz_local
@@ -1558,6 +1571,25 @@ call sf_halo_x_surface_vector(ADUSDV,nx_local,nz_local,overlap,-1)
      ENDDO
    ENDDO
 
+contains
+  subroutine add_surface_derivatives(dr, a, c)
+    real(rk), intent(inout) :: dr(:,:,:,:)
+    real(rk), intent(in) :: a(:,:,:), c(:,:,:)
+    integer(ik) :: iv, i, k
+
+    ! Pack each strided input once. Consume both outputs before reusing them.
+    do iv = 1, NumVar
+      surface_in(:,:) = a(iv,:,:)
+      call Cal_Deri_SurfDxi_5th_ce(surface_xi, surface_in)
+      surface_in(:,:) = c(iv,:,:)
+      call Cal_Deri_SurfDzeta_5th_ce(surface_zeta, surface_in)
+      do k = 1, nz_local
+        do i = 1, nx_local
+          dr(iv,i,Ny,k) = dr(iv,i,Ny,k) + surface_xi(i,k) + surface_zeta(i,k)
+        end do
+      end do
+    end do
+  end subroutine add_surface_derivatives
 end subroutine Calculate_GeneralJacobian
 
 subroutine prepare_dplur_geometry
