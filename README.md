@@ -72,8 +72,8 @@ The [case index](example/) links to the data for each calculation.
 
 | Case | Calculations |
 |---|---|
-| [Circular cylinder](example/circular_cylinder/) | Steady base flow |
-| [Blunt cone at incidence](example/blunt_cone_aoa1/) | Steady base flow |
+| [Circular cylinder](example/circular_cylinder/) | Steady base flow and restart at step 275000 |
+| [Blunt cone at incidence](example/blunt_cone_aoa1/) | Steady nose field and grid for post-processing |
 | [Parabolic leading edge](example/parabolic/) | Steady base flow, UnSF and LNS |
 | [HIFiRE-5](example/hifire5/) | Steady base flow, LNS and three UnSF amplitudes |
 

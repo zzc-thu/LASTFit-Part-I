@@ -1,59 +1,31 @@
-# Circular Cylinder
+# Circular cylinder at step 275000
 
-[Case index](../README.md) | [Usage guide](../../README.md#build-and-run)
+The manuscript uses the Mach 5.73 steady solution on a 101 × 61 × 20 grid
+with Re = 2050. The [archived configuration](Config.cfg) uses GMRES without
+preconditioning, a CFL ramp from 0.6 to 50 and an 8 × 1 MPI partition.
 
-Steady viscous shock fitting for Mach 5.73 flow over a circular cylinder.
-The solution is spanwise uniform and periodic; three-dimensional grid and MPI
-operations remain active.
+- [Restart files](restart/) contain the original eight double-precision flow and shock pairs.
+- [Grid](grid/Grid_275000.pvts) contains the fitted coordinates at step 275000.
+- [Base flow](output/Result_275000.pvts) contains pressure, temperature, density and velocity components.
 
-## Configuration
+The two ParaView datasets are single-piece Float32 exports of the same checkpoint.
+The export joins the eight ranks after dropping halo cells. The centerline shock
+stand-off distance in the checkpoint is 0.48513448 in reference-length units.
 
-| Parameter | Value |
-|---|---|
-| Analysis | Steady nonlinear Navier-Stokes |
-| Grid | 101 x 61 x 20 |
-| MPI decomposition | 4 x 2 (8 ranks) |
-| Mach number | 5.73 |
-| Reynolds parameter (`Re_Ref`) | 2050 |
-| Wall | Isothermal |
-| Nonlinear continuation | Enabled |
+## Continue from the checkpoint
 
-## Included Data
+The archived configuration starts from scratch. Its iteration limit is 5000001.
+To continue, build [LastFit](../../README.md#build-and-run) and run the commands
+below from the repository root. Only the staged configuration changes.
 
-- [Configuration](Config.cfg): runtime namelist.
-- [Grid](grid/): eight-piece reference grid.
-- [Restart](restart/): eight flow/shock file pairs.
-- [Output](output/README.md): representative steady field and runtime paths.
-- [Checksums](SHA256SUMS): configuration and numerical-file integrity.
-
-## Run
-
-Run the following Bash commands from the repository root after initializing
-the MPI/compiler environment. The source configuration remains unchanged.
-
-```bash
+~~~bash
 set -e
-test -x ./LastFit  # Build once using the repository README.
 case_dir="$PWD/example/circular_cylinder"
-run_dir="$PWD/run/circular_cylinder"
+(cd "$case_dir" && sha256sum -c SHA256SUMS)
+run_dir=$(mktemp -d "$PWD/cylinder.XXXXXXXX")
 mkdir -p "$run_dir"/{INIT,CheckFiles,JACO,RESU,RESU_STEADY,LNSResults,Pert}
 cp ./LastFit "$run_dir/"
-cp "$case_dir/Config.cfg" "$run_dir/"
-cp "$case_dir"/restart/*.flowsfg "$case_dir"/restart/*.shksfg "$run_dir/RESU/"
-(
-  cd "$run_dir"
-  mpirun -np 8 ./LastFit
-)
-```
-
-The solver writes generated grids to `INIT/` and nonlinear fields and restart
-data to `RESU/`.
-
-## Data Scope
-
-The grid dimensions match the manuscript cylinder benchmark. Digitized
-literature curves and figure-generation files are not distributed in this case.
-
-Iteration limits are research-run settings, not a short runtime guarantee.
-See the [verification status](https://github.com/zzc-thu/LASTFit-Part-I/blob/a6e9fddfb1d1d50d472788e753c410bb1b2e419f/docs/verification.md) for checks performed
-and remaining numerical validation.
+sed -E 's/^([[:space:]]*IF_Continue_Calculate[[:space:]]*=[[:space:]]*)0,/\11,/' "$case_dir/Config.cfg" > "$run_dir/Config.cfg"
+cp "$case_dir"/restart/*.{flowsfg,shksfg} "$run_dir/RESU/"
+(cd "$run_dir" && mpirun -np 8 ./LastFit)
+~~~
