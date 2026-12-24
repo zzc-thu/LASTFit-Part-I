@@ -1,6 +1,6 @@
 # Circular Cylinder
 
-[Case index](../README.md) | [Usage guide](../../docs/usage.md)
+[Case index](../README.md) | [Usage guide](../../README.md#build-and-run)
 
 Steady viscous shock fitting for Mach 5.73 flow over a circular cylinder.
 The solution is spanwise uniform and periodic; three-dimensional grid and MPI
@@ -33,16 +33,16 @@ the MPI/compiler environment. The source configuration remains unchanged.
 
 ```bash
 set -e
-make -C src
+test -x ./LastFit  # Build once using the repository README.
 case_dir="$PWD/example/circular_cylinder"
 run_dir="$PWD/run/circular_cylinder"
 mkdir -p "$run_dir"/{INIT,CheckFiles,JACO,RESU,RESU_STEADY,LNSResults,Pert}
-cp src/SFSolver "$run_dir/"
+cp ./LastFit "$run_dir/"
 cp "$case_dir/Config.cfg" "$run_dir/"
 cp "$case_dir"/restart/*.flowsfg "$case_dir"/restart/*.shksfg "$run_dir/RESU/"
 (
   cd "$run_dir"
-  mpirun -np 8 ./SFSolver
+  mpirun -np 8 ./LastFit
 )
 ```
 
@@ -55,5 +55,5 @@ The grid dimensions match the manuscript cylinder benchmark. Digitized
 literature curves and figure-generation files are not distributed in this case.
 
 Iteration limits are research-run settings, not a short runtime guarantee.
-See the [verification status](../../docs/verification.md) for checks performed
+See the [verification status](https://github.com/zzc-thu/LASTFit-Part-I/blob/a6e9fddfb1d1d50d472788e753c410bb1b2e419f/docs/verification.md) for checks performed
 and remaining numerical validation.

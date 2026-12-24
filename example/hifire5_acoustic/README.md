@@ -1,6 +1,6 @@
 # HIFiRE-5-Type Elliptic Cone
 
-[Case index](../README.md) | [Usage guide](../../docs/usage.md)
+[Case index](../README.md) | [Usage guide](../../README.md#build-and-run)
 
 Non-axisymmetric three-dimensional steady flow and nonlinear fast-acoustic
 response on an elliptic cone.
@@ -35,17 +35,17 @@ base flow. Run these Bash commands from the repository root.
 
 ```bash
 set -e
-make -C src
+test -x ./LastFit  # Build once using the repository README.
 case_dir="$PWD/example/hifire5_acoustic"
 run_dir="$PWD/run/hifire5_acoustic"
 mkdir -p "$run_dir"/{INIT,CheckFiles,JACO,RESU,RESU_STEADY,LNSResults,Pert}
-cp src/SFSolver "$run_dir/"
+cp ./LastFit "$run_dir/"
 cp "$case_dir/Config.cfg" "$run_dir/"
 cp "$case_dir"/restart/unsteady/SF_Results*.flowsfg "$run_dir/RESU_STEADY/"
 cp "$case_dir"/restart/unsteady/SF_Results*.shksfg "$run_dir/RESU_STEADY/"
 (
   cd "$run_dir"
-  mpirun -np 4 ./SFSolver
+  mpirun -np 4 ./LastFit
 )
 ```
 
@@ -61,15 +61,15 @@ For the one-rank steady calculation, stage `Config_steady.cfg` as
 
 ```bash
 set -e
-make -C src
+test -x ./LastFit  # Build once using the repository README.
 case_dir="$PWD/example/hifire5_acoustic"
 run_dir="$PWD/run/hifire5_steady"
 mkdir -p "$run_dir"/{INIT,CheckFiles,JACO,RESU,RESU_STEADY,LNSResults,Pert}
-cp src/SFSolver "$run_dir/"
+cp ./LastFit "$run_dir/"
 cp "$case_dir/Config_steady.cfg" "$run_dir/Config.cfg"
 (
   cd "$run_dir"
-  mpirun -np 1 ./SFSolver
+  mpirun -np 1 ./LastFit
 )
 ```
 
@@ -81,4 +81,4 @@ and harmonic maps are excluded. The compact example does not reproduce the
 production-grid spectra.
 
 Iteration limits are research-run settings, not a short runtime guarantee.
-See the [verification status](../../docs/verification.md).
+See the [verification status](https://github.com/zzc-thu/LASTFit-Part-I/blob/a6e9fddfb1d1d50d472788e753c410bb1b2e419f/docs/verification.md).

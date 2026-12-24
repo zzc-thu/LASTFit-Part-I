@@ -1,6 +1,6 @@
 # Parabolic Leading Edge: AD-LNS Response
 
-[Case index](../README.md) | [Usage guide](../../docs/usage.md)
+[Case index](../README.md) | [Usage guide](../../README.md#build-and-run)
 
 Small-amplitude disturbance evolution about a nonlinear shock-fitted base flow
 using the automatic-differentiation-generated linearized Navier-Stokes solver.
@@ -34,16 +34,16 @@ the MPI/compiler environment. The source configuration remains unchanged.
 
 ```bash
 set -e
-make -C src
+test -x ./LastFit  # Build once using the repository README.
 case_dir="$PWD/example/parabolic_lns"
 run_dir="$PWD/run/parabolic_lns"
 mkdir -p "$run_dir"/{INIT,CheckFiles,JACO,RESU,RESU_STEADY,LNSResults,Pert}
-cp src/SFSolver "$run_dir/"
+cp ./LastFit "$run_dir/"
 cp "$case_dir/Config.cfg" "$run_dir/"
 cp "$case_dir"/restart/*.flowsfg "$case_dir"/restart/*.shksfg "$run_dir/RESU_STEADY/"
 (
   cd "$run_dir"
-  mpirun -np 1 ./SFSolver
+  mpirun -np 1 ./LastFit
 )
 ```
 
@@ -63,15 +63,15 @@ flow and forcing parameters unchanged as well.
 ## Data Scope
 
 The supplied base flow supports short-run LNS checks at `LNS_dt=6e-6`.
-The [verification guide](../../docs/verification.md) reports runtime,
+The [verification guide](https://github.com/zzc-thu/LASTFit-Part-I/blob/a6e9fddfb1d1d50d472788e753c410bb1b2e419f/docs/verification.md) reports runtime,
 restart, MPI partition and amplitude-scaling tests and their limitations.
 Convergence and complete AD consistency validation remain incomplete.
 Record the source commit and do not mix checkpoints from different operators.
 
 The compact grid is 81 x 51 x 8, whereas the manuscript LNS/nonlinear comparison
-uses 181 x 161 x 8. The complete production-grid comparison time series are not
+uses 181 x 97 x 8 for the figures and 181 x 121 x 8 for the error table. The complete production-grid comparison time series are not
 distributed in this case.
 
 Iteration limits are research-run settings, not a short runtime guarantee.
-See the [verification status](../../docs/verification.md) for checks performed
+See the [verification status](https://github.com/zzc-thu/LASTFit-Part-I/blob/a6e9fddfb1d1d50d472788e753c410bb1b2e419f/docs/verification.md) for checks performed
 and remaining numerical validation.
