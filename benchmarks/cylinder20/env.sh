@@ -13,7 +13,8 @@ module load "${LASTFIT_INTEL_MODULE:-amd/intel_compiler/2024u1}"
 set -u
 ulimit -s unlimited
 export LC_ALL=C OMP_NUM_THREADS=1 OMP_DYNAMIC=FALSE MKL_NUM_THREADS=1 MKL_DYNAMIC=FALSE I_MPI_PIN=0
-unset LASTFIT_SYNC_TIMING LASTFIT_STEADY_RESUME LASTFIT_CHECKPOINT_ONLY
+unset LASTFIT_STEADY_RESUME
+export LASTFIT_SYNC_TIMING=1 LASTFIT_CHECKPOINT_ONLY=1
 if ! srun --mpi=list 2>&1 | grep -E '^[[:space:]]*pmi2[[:space:]]*$' >/dev/null; then
     echo 'Slurm PMI2 is required' >&2; exit 2
 fi
@@ -28,4 +29,4 @@ if [[ ${I_MPI_PMI_LIBRARY:-} != /* || ! -r ${I_MPI_PMI_LIBRARY:-} ]]; then
 fi
 export I_MPI_PMI_LIBRARY
 
-export LASTFIT_GCL=1 LASTFIT_RK_X=2
+export LASTFIT_RK_X=2

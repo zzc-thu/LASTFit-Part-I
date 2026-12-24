@@ -1,11 +1,9 @@
 program LastFit1
-  use SF_CFD_Global,only:Steady_Run_Mode,Cylinder_Plane,Geometry_Type,IF_Continue_Calculate,TotalTimeSteps,Nx,Nx_head
-  use SF_Constant,only:Steady_NS_Analysis
   use MPI_Global, only: Parallel_Initilize, Parallel_Finalize, MPI_Wtime,MyId,MPI_Abort,MPI_Barrier,MPI_COMM_WORLD,ierr
   use SF_CFD_Global, only: ModelType,AnalysisType,Phase_Locked,flow_results_directory
   use SF_Constant, only: Unsteady_NS_Analysis,LNS_Analysis
   use Directory_Utils, only: ensure_directory_exists
-use OutputParaView, only: checkpoint_only_output
+  use OutputParaView, only: checkpoint_only_output
   implicit none
   real(8) :: start_time, phase_reference_length
   integer :: directory_status
@@ -14,15 +12,7 @@ use OutputParaView, only: checkpoint_only_output
   call Parallel_Initilize
   start_time=MPI_Wtime()
   call Read_Para(phase_locked,phase_reference_length)
-  if(Steady_Run_Mode/=0.or.Cylinder_Plane)then
-    if(Steady_Run_Mode<0.or.Steady_Run_Mode>2.or.AnalysisType/=Steady_NS_Analysis.or. &
-       ModelType/=1.or.Geometry_Type/=1.or.Nx_head/=Nx.or.phase_locked.or.TotalTimeSteps<1.or. &
-       (Cylinder_Plane.and.IF_Continue_Calculate/=1).or.(Steady_Run_Mode==1.and.TotalTimeSteps/=20))then
-      if(MyId==0)write(*,*)'Invalid steady cylinder benchmark configuration'
-      call MPI_Abort(MPI_COMM_WORLD,86,ierr)
-    endif
-  endif
-  if(MyId==0.and.Steady_Run_Mode==0)then
+  if(MyId==0)then
     result_dir=flow_results_directory()
     call ensure_directory_exists(trim(result_dir),directory_status)
     if(directory_status/=0)call MPI_Abort(MPI_COMM_WORLD,74,ierr)
@@ -41,7 +31,7 @@ use OutputParaView, only: checkpoint_only_output
 end program LastFit1
 
 subroutine LastFit_standard(time_origin,phase_locked)
-  use SF_CFD_Global,only:Steady_Run_Mode,ShockH,Ucons0,nx_local,ny,nz_local
+  use SF_CFD_Global,only:ShockH,Ucons0,nx_local,ny,nz_local
   use mpi,only:MPI_DOUBLE_PRECISION,MPI_MAX
   !=========================================================================!
   !                                                                         !
@@ -82,13 +72,13 @@ subroutine LastFit_standard(time_origin,phase_locked)
   real(8), intent(in) :: time_origin
   logical, intent(in) :: phase_locked
   real(8) :: step_started,elapsed
-  real(8) :: stamp(0:2),wall(2),slow(2)
+  real(8) :: steady_start,wall,slow
   integer :: ix,iy,iz
   logical :: save_sample
   type(phase_sampling_window) :: periodic_window
   last_timed_step=0
   call validate_solver_options
-  if(Steady_Run_Mode==0)call configure_timing
+  call configure_timing
   if(AnalysisType==Steady_NS_Analysis.or.AnalysisType==Unsteady_NS_Analysis)then
     if(IF_FixedDeltaTime==1)then
       if(.not.ieee_is_finite(FixedDeltaTime).or.FixedDeltaTime<=0.d0)then
@@ -127,7 +117,7 @@ subroutine LastFit_standard(time_origin,phase_locked)
   endif
 
   ! Here we start the main Time loop
-  if(MyId == 0.and.Steady_Run_Mode==0) then
+  if(MyId == 0) then
     write(*,*)"=========================================================="
     write(*,*)"                                                          "
     write(*,*)" If your program takes more than 500 steps to reach a     "
@@ -143,10 +133,7 @@ subroutine LastFit_standard(time_origin,phase_locked)
   ! Select the kind analysis type for the solver
  SELECT CASE(AnalysisType)
  CASE(Steady_NS_Analysis) ! Steady Navier-Stokes Analysis
-    if(Steady_Run_Mode/=0)then
-      call MPI_Barrier(MPI_COMM_WORLD,ierr)
-      stamp(0)=MPI_Wtime()
-    else if(MyId==0)then
+    if(MyId==0)then
       call get_environment_variable('SLURM_JOB_ID',job_id)
       steady_timing_file='step_timing.csv'
       if(len_trim(job_id)>0)steady_timing_file='step_timing_'//trim(job_id)//'.csv'
@@ -154,8 +141,10 @@ subroutine LastFit_standard(time_origin,phase_locked)
       write(clock_unit,'(a)') 'step,pseudo_dt,step_wall_s,accumulated_wall_s'
       flush(clock_unit)
     endif
+    call MPI_Barrier(MPI_COMM_WORLD,ierr)
+    steady_start=MPI_Wtime()
     do Iteration=1_ik,TotalTimeSteps
-      if(Steady_Run_Mode==0)step_started=MPI_Wtime()
+      step_started=MPI_Wtime()
       ! DPLUR also needs the local spectral radii and the implicit diagonal.
       if(IF_FixedDeltaTime==1.and.Select_Kind_Solver/=DPLUR_Methods)then
         DT0=FixedDeltaTime
@@ -165,7 +154,7 @@ subroutine LastFit_standard(time_origin,phase_locked)
       endif
       select case(Select_Kind_Solver)
       case(RK4_Methods)
-            call IncreamentRK4(reuse_geometry=Iteration>1_ik)
+        call IncreamentRK4(reuse_geometry=Iteration>1_ik)
         if(ModelType==1)then
           call Calculate_Jaco
         else
@@ -177,20 +166,7 @@ subroutine LastFit_standard(time_origin,phase_locked)
       case(GMRES_Methods)
         call GMRES_iteration(reuse_flux=Iteration>1_ik)
       end select
-      if(Steady_Run_Mode==1)then
-        if(mod(Iteration,StepsOutputScreen)==0)call Output_Brief_Information(Iteration,time_origin)
-        if(Iteration==10)then
-          call MPI_Barrier(MPI_COMM_WORLD,ierr)
-          stamp(1)=MPI_Wtime()
-        endif
-        cycle
-      endif
       call Output_Brief_Information(Iteration,time_origin)
-      if(Steady_Run_Mode==2)then
-        last_timed_step=Iteration
-        if(IfConverge)exit
-        cycle
-      endif
       call OutputResults(Iteration)
       if(sync_timing.or.Iteration==TotalTimeSteps.or.IfConverge)call MPI_Barrier(MPI_COMM_WORLD,ierr)
       last_timed_step=Iteration
@@ -205,12 +181,10 @@ subroutine LastFit_standard(time_origin,phase_locked)
       endif
     enddo
 
-    if(Steady_Run_Mode/=0)then
-      call MPI_Barrier(MPI_COMM_WORLD,ierr)
-      stamp(2)=MPI_Wtime()
-      if(Steady_Run_Mode==2)stamp(1)=stamp(0)
-      wall=stamp(2)-stamp(0:1)
-      call MPI_Reduce(wall,slow,2,MPI_DOUBLE_PRECISION,MPI_MAX,0,MPI_COMM_WORLD,ierr)
+    call MPI_Barrier(MPI_COMM_WORLD,ierr)
+    wall=MPI_Wtime()-steady_start
+    call MPI_Reduce(wall,slow,1,MPI_DOUBLE_PRECISION,MPI_MAX,0,MPI_COMM_WORLD,ierr)
+    if(ModelType==1)then
       ! Reject invalid states outside the timed region, before publishing any measurement.
       do iz=1,nz_local
         do ix=1,nx_local
@@ -225,20 +199,8 @@ subroutine LastFit_standard(time_origin,phase_locked)
           enddo
         enddo
       enddo
-      call MPI_Barrier(MPI_COMM_WORLD,ierr)
-      if(MyId==0)then
-        if(Steady_Run_Mode==1)then
-          open(newunit=clock_unit,file='timing.txt',status='new',action='write')
-          write(clock_unit,'(i0,2(1x,es25.16))') TotalTimeSteps,slow
-        else
-          open(newunit=clock_unit,file='convergence.txt',status='new',action='write')
-          write(clock_unit,'(a,1x,i0,1x,es25.16)') trim(merge('CONVERGED ','STEP_LIMIT',IfConverge)),last_timed_step,slow(1)
-        endif
-        close(clock_unit)
-      endif
-      call Finilize_SFSolver
-      return
     endif
+    call MPI_Barrier(MPI_COMM_WORLD,ierr)
 
  CASE(Unsteady_NS_Analysis) ! Unsteady Navier-Stokes Analysis
       if(phase_locked.and.IF_FixedDeltatime/=1)then
@@ -323,6 +285,9 @@ subroutine LastFit_standard(time_origin,phase_locked)
     if(last_timed_step==0.or.mod(last_timed_step,StepsWriteData)/=0)call OutputResults(0_ik)
     call MPI_Barrier(MPI_COMM_WORLD,ierr)
     if(MyId==0)then
+      close(clock_unit)
+      open(newunit=clock_unit,file='convergence.txt',status='replace',action='write')
+      write(clock_unit,'(a,1x,i0,1x,es25.16)') trim(merge('CONVERGED ','STEP_LIMIT',IfConverge)),last_timed_step,slow
       close(clock_unit)
       write(*,'(a,1x,i0,1x,es25.16)') 'STEADY_TIMING_FINISH',last_timed_step,MPI_Wtime()-time_origin
     endif

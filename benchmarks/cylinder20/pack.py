@@ -1,29 +1,23 @@
 #!/usr/bin/env python3
 """Build an immutable RK4 and GMRES Cylinder20 distribution from a Git commit."""
 from pathlib import Path
-import hashlib,re,shutil,tarfile,base64,io,sys,json,subprocess as sp
-if len(sys.argv)!=3:
-    sys.exit('python pack.py INPUT_WITH_PLANE NEW_OUTPUT_PARENT')
+import hashlib,re,tarfile,base64,io,sys,subprocess as sp
+if len(sys.argv)!=2:
+    sys.exit('python pack.py NEW_OUTPUT_PARENT')
 repo=Path(__file__).resolve().parents[2]
 def git(*args):
     return sp.check_output(['git','-C',str(repo)]+list(args))
 rev=git('rev-parse','HEAD').decode().strip()
 paths=['src','Makefile','LICENSE','benchmarks/cylinder20']
 git('diff','--exit-code',rev,'--',*paths)
-s=Path(sys.argv[1]).resolve()
-p=Path(sys.argv[2]).resolve()/'Cylinder20_2M'
+p=Path(sys.argv[1]).resolve()/'Cylinder20_2M'
 def sha(f):return hashlib.sha256(f.read_bytes()).hexdigest()
-digest='cc6ce0bf1aeaec7dc92e045fef174c3fc126bec9dfe2533de0c672cc1b60033a'
-if sha(s/'plane.bin')!=digest or json.loads((s/'plane.json').read_text())['plane_sha256']!=digest:
-    sys.exit('Wrong Cylinder20 initial plane')
 once=p.parent/'C20_2M_once.sh'
 if p.with_suffix('.tar.gz').exists() or once.exists():sys.exit('Archive or launcher already exists')
 p.mkdir(parents=True,exist_ok=False)
 def write(k,t):
     f=p/k;f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(t.encode('utf-8'))
-files=['plane.bin','plane.json']
-for k in files:shutil.copyfile(s/k,p/k)
-if sha(p/'plane.bin')!=digest:sys.exit('Staged plane changed')
+files=[]
 with tarfile.open(fileobj=io.BytesIO(git('archive',rev,*paths))) as ar:
     src=sorted(m.name for m in ar if re.fullmatch(r'src/[^/]+\.f90',m.name))
     if len(src)!=35:sys.exit('Review source list')

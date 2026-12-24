@@ -21,7 +21,7 @@ evolution in a shared moving-shock framework with high-order finite differences.
 ## Build and Run
 
 Build with Intel MPI, Intel Fortran and MKL using `make` at the repository root.
-Run `LastFit1` from a case directory containing Config.cfg, INIT, JACO,
+Run `LastFit1-avx2` from a case directory containing Config.cfg, INIT, JACO,
 CheckFiles and RESU_STEADY. Match the number of MPI ranks to npx0 * npz0.
 
 The steady solver selector Select_Kind_Solver accepts three values.
@@ -35,6 +35,12 @@ The steady solver selector Select_Kind_Solver accepts three values.
 Omit Select_Kind_Precon_Solver or set it to 0. Nonzero values are rejected.
 DPLUR on a polar grid requires even Nz for the opposite azimuth mapping.
 Rebuild in a fresh build directory when switching versions.
+
+Discrete GCL correction is always active. The steady cylinder cases use
+analytic initialization or a restart from the corresponding MPI layout.
+
+See [CV50 convergence tests](CV50.md) for RK4, DPLUR and GMRES inputs,
+the Intel AVX2 build, Slurm submission and convergence criteria.
 
 ## Examples
 

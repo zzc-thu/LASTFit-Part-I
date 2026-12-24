@@ -178,7 +178,7 @@ Module Monitor
    
    subroutine Output_Brief_Information(Iter,time_origin)
      use SF_Constant,only:Converge_Tol,Steady_NS_Analysis,RK4_Methods
-     use SF_CFD_Global,only:Nx,Nz,CFL,DT0,IfConverge,AnalysisType,Select_Kind_Solver,Steady_Run_Mode, &
+     use SF_CFD_Global,only:Nx,Nz,CFL,DT0,IfConverge,AnalysisType,Select_Kind_Solver, &
                             dUcons0,ShockV,ShockAc,krylov_i_first,krylov_i_last
      use MPI_Global,only:MPI_Abort
      integer(ik),intent(in)::Iter
@@ -188,7 +188,7 @@ Module Monitor
      real(rk),parameter::rhs_tol=sqrt(spacing(1.0_rk))
 
      IfConverge=.false.
-     if(AnalysisType==Steady_NS_Analysis.and.Steady_Run_Mode/=1)then
+     if(AnalysisType==Steady_NS_Analysis)then
        peak=global_peak(dUcons(:,1:nx_local,2:Ny-1,1:nz_local), &
                         dShockH(1:nx_local,1:nz_local),dShockV(1:nx_local,1:nz_local))
        if(peak<Converge_Tol)then
@@ -197,12 +197,16 @@ Module Monitor
          rhs_peak=global_peak(dUcons0(:,krylov_i_first:krylov_i_last,2:Ny-1,1:nz_local), &
                               ShockV(1:nx_local,1:nz_local),ShockAc(1:nx_local,1:nz_local))
          IfConverge=rhs_peak<=rhs_tol
-         if(Steady_Run_Mode==0.and.MyId==0.and.(Iter==1.or.mod(Iter,StepsOutputScreen)==0.or.IfConverge)) &
+         if(IfConverge.and.MyId==0) &
+           write(*,'(a,i0,a,es24.16,a,es24.16)') 'Accepted step=',Iter,' max increment=',peak,' max RHS=',rhs_peak
+         if(.not.IfConverge.and.MyId==0.and.(Iter==1.or.mod(Iter,StepsOutputScreen)==0)) &
            write(*,'(a,es14.6,a,es14.6)')'Steady max increment=',peak,' max RHS=',rhs_peak
        endif
      endif
 
-     if(Steady_Run_Mode==2)return
+     ! Keep the per-step stop test above. Reduce the display statistics only when needed.
+     if(mod(Iter,StepsOutputScreen)/=0.and. &
+        mod(Iter-1_ik,20_ik*StepsOutputScreen)/=0)return
      averages=0.d0
      if(mod(Iter,StepsOutputScreen)==0)then
        local_stats(1)=sum(abs(dUcons(1,1:nx_local,2:Ny-1,1:nz_local)))
@@ -215,13 +219,6 @@ Module Monitor
        averages(3:4)=sqrt(averages(3:4)/points)
        AVE_RES_Rho=averages(1)
        AVE_RES_RhoE=averages(2)
-     endif
-     if(Steady_Run_Mode==1)then
-       if(MyId==0)then
-         write(*,'(i0,4(1x,es23.15))')Iter,averages
-         flush(6)
-       endif
-       return
      endif
      call Write_Brief_Information(Iter,CFL,DT0,averages,time_origin)
    contains
@@ -243,6 +240,8 @@ Module Monitor
    subroutine Write_Brief_Information(Iter,CFL,DT0,averages,time_origin)
      use, intrinsic :: iso_fortran_env, only: output_unit
      use MPI_Global, only: MPI_Wtime
+     use SF_Constant, only: Steady_NS_Analysis
+     use SF_CFD_Global, only: AnalysisType
      integer(ik), intent(in) :: Iter
      real(rk), intent(in) :: CFL,DT0,averages(4)
      real(rk), intent(in) :: time_origin
@@ -258,7 +257,14 @@ Module Monitor
        write(*,'(a)')"========================================================================================="
        write(*,'(a)')"   Its   |   Ave Rho Res   |   Ave RhoE Res   |   Ave ShockH Res   |   Ave ShockV Res   |"
      endif
-     if(mod(Iter,StepsOutputScreen)==0)write(*,34274)Iter,averages
+     if(mod(Iter,StepsOutputScreen)==0)then
+       if(AnalysisType==Steady_NS_Analysis)then
+         ! Preserve the precision needed to compare different MPI layouts.
+         write(*,'(i8,4(1x,es23.15))')Iter,averages
+       else
+         write(*,34274)Iter,averages
+       endif
+     endif
      if(mod(Iter,20_ik*StepsOutputScreen)==0)then
        write(*,'(a)')"========================================================================================="
      endif

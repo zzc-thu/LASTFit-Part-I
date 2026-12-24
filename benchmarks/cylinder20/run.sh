@@ -64,7 +64,6 @@ if [[ $mode == worker || $mode == segment ]]; then
     echo "$(date) $g $j $m"
     mkdir "$run/$m"; cd "$run/$m"
     cp "$root/cases/${g}_$m/Config.cfg" Config.cfg
-    ln -s "$root/plane.bin" plane.bin
     touch started
     if launch "$root/LastFit1-avx2" && sort -n rank.* >placement.txt && python3 "$root/report.py" validate "$g" "$j" "$m"; then
       touch done
@@ -90,7 +89,7 @@ if [[ $mode != check ]]; then
     echo "Building LastFit1-avx2 and bandwidth probe (results/build.log)"
     make -j4 PROFILE=ycsc-avx2 >"$out/build.log" 2>&1 || { tail -40 "$out/build.log"; exit 1; }
     mpiifort -fc=ifort -O3 -march=core-avx2 -fp-model precise -o triad triad.f90 >>"$out/build.log" 2>&1 || { tail -30 "$out/build.log"; exit 1; }
-    sha256sum LastFit1-avx2 triad plane.bin SHA256SUMS >binaries.sha256.tmp
+    sha256sum LastFit1-avx2 triad SHA256SUMS >binaries.sha256.tmp
     mv binaries.sha256.tmp binaries.sha256
   fi
   sha256sum --quiet -c binaries.sha256

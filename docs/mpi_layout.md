@@ -43,26 +43,10 @@ For 1201 × 401 × 200 points and a halo width of three, the selector gives
 | 32 | 16 × 2 | 75–76 | 100 |
 | 64 | 16 × 4 | 75–76 | 50 |
 
-## Selecting the geometry formulation
+## Discrete GCL metrics
 
-Rank 0 reads `LASTFIT_GCL` at startup, prints the choice and broadcasts it.
-Leave it unset or set it to `1` for the default discrete curl metrics described
-below. Set it to `0` to evaluate the derivatives of `r = S + n H g` by the
-chain rule. Other values abort startup. No change to `Config.cfg` is needed.
-
-With `0`, grid initialization prepares the wall and stretching derivatives.
-During geometry updates, ranks exchange the shock height and speed and
-their surface derivatives, including the corner values needed to reconstruct
-local volume metrics. The moving-grid flux and volume rate are retained.
-The residual, its directional derivative and the LNS time step use the
-same choice. The chain rule does not enforce the discrete metric identities.
-Expect truncation differences between the two modes even with identical
-inputs. Compare partitions within each mode separately.
-
-For a case configured for four ranks, use `LASTFIT_GCL=0 mpiexec -n 4 ./LastFit1`
-in Bash or set `$env:LASTFIT_GCL = '0'` before launching MPI in PowerShell.
-Set the value back to `1` for the reference run. Start each run in a fresh
-copy of the same case to avoid reusing the other run's restart files.
+The solver always uses discrete GCL correction. The nonlinear residual,
+its tangent and the linearized solver use the same metric formulation.
 
 ## Streamwise RK4 stage exchange
 
@@ -78,8 +62,8 @@ reusing its packed buffers. MPI progress and timing depend on the platform.
 These options apply only to private RK4 stages with Model 1, a single
 spanwise partition, multiple streamwise partitions and at least five
 streamwise points per partition (Nx >= 5 * npx0). Published geometry
-and other layouts retain full halos. Select `LASTFIT_GCL` independently.
-For example, use `LASTFIT_RK_X=2 LASTFIT_GCL=1 mpiexec -n 4 ./LastFit1`
+and other layouts retain full halos.
+For example, use `LASTFIT_RK_X=2 mpiexec -n 4 ./LastFit1-avx2`
 for a case configured for four ranks along the streamwise direction.
 
 ## Metric exchange contract
@@ -123,17 +107,17 @@ neighbors are distinct and each receives its own slab.
 
 Build the solver first. With Intel MPI and the default build directory,
 use the same compiler wrapper as the solver. For example, from the repository
-root with `mpiifx` available, run
+root, run
 
 ```bash
-make FC=mpiifx
-mpiifx -Ibuild tests/metric_halo.f90 $(find build -name '*.o' ! -name main.o) \
-  -qmkl=sequential -o build/metric_halo
+make
+mpiifort -fc=ifort -Ibuild-avx2 tests/metric_halo.f90 $(find build-avx2 -name '*.o' ! -name main.o) \
+  -qmkl=sequential -o build-avx2/metric_halo
 for n in 1 4 6; do
-  mpiexec -n "$n" ./build/metric_halo || exit 1
+  mpiexec -n "$n" ./build-avx2/metric_halo || exit 1
 done
-mpiexec -n 4 ./build/metric_halo 9
-mpiexec -n 4 ./build/metric_halo 6
+mpiexec -n 4 ./build-avx2/metric_halo 9
+mpiexec -n 4 ./build-avx2/metric_halo 6
 ```
 
 The test checks the layout table without allocating the large grid. It
@@ -151,15 +135,3 @@ for the full primal coordinate gradient.
 For solver timing use a separate, uninstrumented executable and
 compare global elapsed time over the same steps. For each method report
 speedup `T1 / Tp` and efficiency `T1 / (p * Tp)` for p MPI ranks.
-
-## Checking the chain-rule tangent
-
-The test compares the analytic directional derivative of the geometry
-with a centered difference on the padded grid, including the polar path.
-
-```bash
-mpiifx -Ibuild tests/chain_metrics.f90 $(find build -name '*.o' ! -name main.o) \
-  -qmkl=sequential -o build/chain_metrics
-LASTFIT_GCL=0 mpiexec -n 4 ./build/chain_metrics 1
-LASTFIT_GCL=0 mpiexec -n 4 ./build/chain_metrics 4
-```

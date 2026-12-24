@@ -41,6 +41,15 @@ def probe(d,r):
         data[h]=st.median(rates)
     require(len(data)==int(r['nodes']),'missing bandwidth host')
     return table,data
+def timings(d):
+    status,step,total=read(d/'convergence.txt').split()
+    require(status in ('STEP_LIMIT','CONVERGED') and step=='20','incomplete steady run')
+    clock,=d.glob('step_timing*.csv')
+    with clock.open() as f:
+        rows=list(csv.DictReader(f))
+    require([int(v['step']) for v in rows]==list(range(1,21)),'missing timing rows')
+    tail=num(rows[19]['accumulated_wall_s'])-num(rows[9]['accumulated_wall_s'])
+    return step,total,str(tail)
 def samples(d):
     return [s.split() for s in read(d/'startup.tmp').splitlines()
         if re.match(r'^\s*(5|10|15|20)\s+',s) and len(s.split())==5]
@@ -48,11 +57,10 @@ def validate(d,r):
     actual=ranks(d,r)
     require(actual==ranks(d.parent/'probe',r),'solver and probe placement differ')
     log=read(d/'startup.tmp')
-    require('LASTFIT_GCL=1' in log and 'LASTFIT_RK_X=2' in log,'wrong GCL or RK option')
+    require('LASTFIT_RK_X=2' in log,'wrong RK option')
     require(re.search(r'MPI layout\s+'+r['x']+r'\s*x\s*'+r['z']+r'\s+physical',log),'wrong grid decomposition')
     require((d/'Config.cfg').read_bytes()==(Path('cases')/r['case']/'Config.cfg').read_bytes(),'config changed')
-    require((d/'plane.bin').samefile('plane.bin'),'different plane')
-    step,a,b=read(d/'timing.txt').split()
+    step,a,b=timings(d)
     require(step=='20' and num(a)>num(b)>0,'invalid timing')
     res=samples(d)
     require([s[0] for s in res]==['5','10','15','20'],'missing residual')
@@ -100,7 +108,7 @@ def collect(live):
         r.update(known[g])
         if (d/'done').exists():
             try:
-                t,a,b=read(d/'timing.txt').split()
+                t,a,b=timings(d)
                 r.update(T0=num(a),T10=num(b),vec=[num(v) for s in read(d/'residual.dat').splitlines() for v in s.split()[1:]])
                 require(t=='20' and r['T0']>r['T10']>0 and len(r['vec'])==16 and 'hosts' in r,'incomplete output')
                 r.update(state='DONE',step=20)
@@ -199,7 +207,7 @@ def render(rows,watch=False):
             keys=pinned+other[i*size:(i+1)*size]
             page='  page %d/%d'%(i+1,pages)
         warnings=warnings[:2]
-    print('Cylinder20  1201 x 401 x 200  GCL=1    '+time.strftime('%Y-%m-%d %H:%M:%S')+page)
+    print('Cylinder20  1201 x 401 x 200  discrete GCL    '+time.strftime('%Y-%m-%d %H:%M:%S')+page)
     pending='Standard unsubmitted %d    High-memory deferred %d'%(
         sum(not r['job'] and r['phase']!='highmem' for r in rows),sum(r['state']=='HIMEM' for r in rows))
     if not submitted:

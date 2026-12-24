@@ -35,7 +35,7 @@ Before scancel, priority.py checks the original job, directory, restart settings
 
 ## Comparisons
 
-Each run uses 20 steps, samples four residual components every 5 steps and times the last 10 steps separately. Both methods share one binary. The grid is 1201 × 401 × 200, with LASTFIT_GCL=1 and LASTFIT_RK_X=2. The comparison holds method, preconditioning, input, step count and solver options fixed across layouts. The timing covers a fixed number of steps and cannot establish time to convergence.
+Each run uses 20 steps, samples four residual components every 5 steps and times the last 10 steps separately. Both methods share one binary. The grid is 1201 × 401 × 200, with discrete GCL and LASTFIT_RK_X=2. Runs start from the analytic field. T10 measures the difference between synchronized timestamps at steps 20 and 10. Final restart files are written outside the timed loop. Allow several GiB per run for these files. Compare only within this version. The comparison holds method, preconditioning, input, step count and solver options fixed across layouts. The timing covers a fixed number of steps and cannot establish time to convergence.
 
 - plan.tsv enumerates ranks, node counts, repetitions, mapping and estimated memory per node. The requested 1×1 baseline uses one node. The 2×2 and 4×1 cases span 1, 2 and 4 nodes. The 4×4, 16×1, 8×8 and 64×1 cases span 1, 2, 4 and 8 nodes subject to the memory limits below.
 - The 16×4 sweep has three repetitions. On two nodes the same allocation runs 16+16 and 32+0 ranks per node across the two sockets. Additional layouts allow comparisons at fixed ranks per node. Host, CPU and socket are recorded inside each rank and checked against the bandwidth probe.
@@ -45,6 +45,6 @@ Each run uses 20 steps, samples four residual components every 5 steps and times
 
 ## Rebuild the distribution
 
-Use a clean committed checkout. Supply the existing plane.bin and plane.json in INPUT. The input plane is checked against a fixed SHA-256. From the repository root run
+Use a clean committed checkout. From the repository root run
 
-    python3 benchmarks/cylinder20/pack.py INPUT MPI_tests
+    python3 benchmarks/cylinder20/pack.py MPI_tests

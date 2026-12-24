@@ -1,5 +1,4 @@
 subroutine Initial_Grid
-  use SF_CFD_Global,only:Steady_Run_Mode
   use SF_Constant,  only: ik,rk,pi,overLAP
   use SF_CFD_Global,only: Nx,nx_local,Ny,Nz,nz_local,Gamma,&
                           xim,ximax,sigma_y,yim,ymax,R_head,LModel,Nx_head,theta_p_rad,&
@@ -282,11 +281,9 @@ subroutine Initial_Grid
   call Parallel_Exchange(Y_grid)
   ! Z_grid already contains the affine coordinate ghosts; do not wrap them.
   
-  if(Steady_Run_Mode==0)then
-    if(MyId==0)write(*,*)"Output the initial grid"
-    call output_initial_grid
-    if(MyId==0)write(*,*)"Output the initial grid finished"
-  endif
+  if(MyId==0)write(*,*)"Output the initial grid"
+  call output_initial_grid
+  if(MyId==0)write(*,*)"Output the initial grid finished"
 
   ! Here we need to calculate some derivatives 
   ! with respect to the Wall Surface variables
@@ -449,9 +446,7 @@ end subroutine sf_symmetric_head
 !end function
 
 subroutine Initialize_Grid_For_Model
-  use MPI_Global, only: use_gcl
-  use SF_Constant, only: overlap
-  use SF_CFD_Global, only: ModelType,nx_local,ny,nz_local,HetaDxi,HetaDeta,HetaDzeta
+  use SF_CFD_Global, only: ModelType
   use MPI_Global, only: MyId, MPI_Abort, MPI_COMM_WORLD, ierr
   implicit none
 
@@ -468,12 +463,4 @@ subroutine Initialize_Grid_For_Model
     if (MyId == 0) write(*,*) 'Unsupported ModelType:',ModelType
     call MPI_Abort(MPI_COMM_WORLD,60,ierr)
   end select
-  ! Cache the static mapping derivatives once for local metric evaluation.
-  if(.not.use_gcl)then
-    call sf_halo_scalar(HetaDxi,nx_local,ny,nz_local,overlap,-1)
-    if(ModelType==1)then
-      call sf_halo_scalar(HetaDeta,nx_local,ny,nz_local,overlap,1)
-      call sf_halo_scalar(HetaDzeta,nx_local,ny,nz_local,overlap,1)
-    endif
-  endif
 end subroutine Initialize_Grid_For_Model

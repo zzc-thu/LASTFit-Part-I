@@ -6,7 +6,6 @@ MODULE MPI_GLOBAL
   implicit none
   ! Whether Parallel or Series
   logical :: If_parallel
-  logical :: use_gcl=.true.
   ! 0: reference, 1: trim RK stage halos, 2: also overlap split fluxes.
   integer :: rk_x_mode=0
   ! Define the MPI Communicator
@@ -119,18 +118,6 @@ SUBROUTINE Parallel_Initilize
     character(16) :: value
     integer :: stat
     if(MyId==0)then
-      call get_environment_variable('LASTFIT_GCL',value,status=stat)
-      if(stat==1)value='1'
-      if((stat/=0.and.stat/=1).or.(value/='0'.and.value/='1'))then
-        write(*,*)'Invalid LASTFIT_GCL. Use 1 (discrete GCL) or 0 (chain rule).'
-        call MPI_Abort(MPI_COMM_WORLD,89,ierr)
-      endif
-      use_gcl=value=='1'
-      if(use_gcl)then
-        write(*,'(a)')'LASTFIT_GCL=1 (discrete GCL metrics)'
-      else
-        write(*,'(a)')'LASTFIT_GCL=0 (chain-rule metrics)'
-      endif
       call get_environment_variable('LASTFIT_RK_X',value,status=stat)
       if(stat==1)value='0'
       if((stat/=0.and.stat/=1).or.(value/='0'.and.value/='1'.and.value/='2'))then
@@ -141,7 +128,6 @@ SUBROUTINE Parallel_Initilize
       if(rk_x_mode/=0)write(*,'(a,i1)')'LASTFIT_RK_X=',rk_x_mode
     endif
     call MPI_Bcast(rk_x_mode,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
-    call MPI_Bcast(use_gcl,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
   end block
 END SUBROUTINE Parallel_Initilize
 
@@ -937,12 +923,7 @@ SUBROUTINE Parallel_Exchange_Surface(f)
   implicit none
   real( kind = rk )::f(1-overLap:nx_local+overLap,1-overLap:nz_local+overLap)
     call exchange_boundary_x_surface(f)
-    if(use_gcl)then
-      call exchange_boundary_z_surface(f)
-    else
-      ! Local chain-rule metrics also need the two-dimensional halo corners.
-      call exchange_surface_z_full(f)
-    endif
+    call exchange_boundary_z_surface(f)
 
 END SUBROUTINE Parallel_Exchange_Surface
 

@@ -221,8 +221,7 @@ module Krylov_SubSpace
  if(.not.ready)call Calculate_Flux
  UconsOld=Ucons0;ShockH_old=ShockH;ShockV_old=ShockV
  call FormRHS(Nsize,RHS_Krylov)
- log_linear=0
- if(Steady_Run_Mode==0)log_linear=merge(1,0,Iteration<=2.or.mod(Iteration,max(1,StepsOutputScreen))==0)
+ log_linear=merge(1,0,Iteration<=2.or.mod(Iteration,max(1,StepsOutputScreen))==0)
  lf_linear_ready=.false.
  lf_linearizing=.true.
    call gmres(Nsize,RHS_Krylov,DeltaSolu,GMRES_Dimension,InnerGmresTol,GMRES_Restarts,log_linear,status=ist)

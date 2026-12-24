@@ -1,7 +1,7 @@
 # Building and running LASTFit Part I
 
 Use GNU Make on Linux with Intel MPI, Intel Fortran and MKL.
-The Makefile selects mpiifx when ifx and mpiifx are available and otherwise uses mpiifort.
+The Makefile uses mpiifort with Intel Fortran Classic.
 
 On YCSC, use `make PROFILE=ycsc-avx2` to build `LastFit1-avx2` for the
 Intel compute nodes from the AMD login host. Load Intel MPI and Intel Fortran
@@ -31,7 +31,7 @@ in each case directory. Validate site-specific MPI launch settings before
 timing. An exclusive allocation does not remove physical memory limits.
 
 Build with Intel MPI, Intel Fortran and MKL using `make` at the repository root.
-Run `LastFit1` from a case directory containing Config.cfg, INIT, JACO,
+Run `LastFit1-avx2` from a case directory containing Config.cfg, INIT, JACO,
 CheckFiles and RESU_STEADY. Match the number of MPI ranks to npx0 * npz0.
 
 The steady solver selector Select_Kind_Solver accepts three values.
@@ -68,32 +68,14 @@ intermediate times are local to rank zero, with a final synchronization.
 Use a fresh directory for each repetition. Compare equal grids, step ranges,
 output frequencies and solver settings with the same timing mode.
 
-## Quiet steady cylinder runs
+## Steady cylinder runs
 
-For a steady round cylinder with a homogeneous span and `Nx_head=Nx`, set
-`Steady_Run_Mode` in `&InitialSettings`. The default 0 keeps normal output.
-Use a fresh directory for each measurement. Modes 1 and 2 suppress field
-files, checkpoints, the step clock and diagnostic histories. They still
-report startup information and fatal solver errors on the console.
-
-* Mode 1 requires `TotalTimeSteps=20` and always runs 20 successful updates.
-  It skips the outer stopping test. Barriers delimit steps 0, 10 and 20
-  after initialization. The single line in `timing.txt` contains 20 and the
-  maximum rank elapsed seconds for 0-20 and 10-20, respectively.
-* Mode 2 keeps both steady stopping tests. The single line in
-  `convergence.txt` contains `CONVERGED` or `STEP_LIMIT`, completed steps
-  and maximum rank seconds. The step limit is a safety cap.
-* Both modes check the final physical state outside the timed section.
-  GMRES always keeps its internal true-residual acceptance test.
-
-With `IF_Continue_Calculate=1`, optional `Cylinder_Plane=.true.` selects
-a span-independent `plane.bin` instead of rank restart files. Use the same
-geometry and stretching as the input plane. This little-endian stream
-contains two 32-bit integers (Nx, Ny), then binary64 arrays in Fortran
-order for the five conserved components (5,Nx,Ny), shock height (Nx)
-and shock velocity (Nx). Each rank selects its global streamwise range
-and expands the plane across its local span before the clock starts.
-The default is `.false.`.
+Use `IF_Continue_Calculate = 0` for analytic initialization or 1 for
+a restart with matching rank files. Discrete GCL correction is always active.
+Use a fresh run directory for each test. The solver writes per-step timing
+to `step_timing*.csv` and the final status, iteration and maximum elapsed
+time across ranks to `convergence.txt`. The timed loop includes periodic
+output and excludes any additional final checkpoint. See [CV50](../CV50.md).
 
 ## Running an isolated case
 
@@ -102,7 +84,7 @@ required input files before starting MPI. Set `ranks` to the configured process 
 
 ```bash
 make
-solver="$PWD/LastFit1"
+solver="$PWD/LastFit1-avx2"
 mkdir -p "${run_dir:?}"/{INIT,CheckFiles,JACO,RESU,RESU_STEADY,LNSResults,Pert}
 cd "$run_dir"
 mpirun -np "${ranks:?}" "$solver"

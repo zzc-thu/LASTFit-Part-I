@@ -28,7 +28,6 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
 & twall, r, rd, shockac, shockacd, shocknormalx, shocknormalxd, &
 & shocknormaly, shocknormalyd, shocknormalz, shocknormalzd, shockxtau, &
 & shockxtaud, ucons0, ucons0d)
-  use sf_chain_metrics,only:use_gcl,sf_chain_geometry
   use MPI_Global,only:exchange_boundary_z_numvar
   IMPLICIT NONE
   INTEGER, INTENT(IN) :: nx_local, ny_local, nz_local, overlap, model, &
@@ -470,59 +469,51 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
   REAL*8 :: gcl_vold(1-overlap:nx_local+overlap, ny_local, 1-overlap:nz_local+overlap), &
       & gcl_vtd(1-overlap:nx_local+overlap, ny_local, 1-overlap:nz_local+overlap), gcl_wd(1-overlap:nx_local+overlap, &
       & ny_local,1-overlap:nz_local+overlap,3)
-  if(use_gcl)then
-    ALLOCATE(x_gridd(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-  & nz_local+overlap))
-    ALLOCATE(x_grid(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-  & nz_local+overlap))
-    x_gridd = 0.0_8
-    x_grid = 0.d0
-    ALLOCATE(y_gridd(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-  & nz_local+overlap))
-    ALLOCATE(y_grid(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-  & nz_local+overlap))
-    y_gridd = 0.0_8
-    y_grid = 0.d0
-    ALLOCATE(z_gridd(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-  & nz_local+overlap))
-    ALLOCATE(z_grid(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
-  & nz_local+overlap))
-    z_gridd = 0.0_8
-    z_grid = 0.d0
-    gcl_wd = 0.0_8
-    DO k=1-overlap,nz_local+overlap
-      DO j=1,ny_local
-        DO i=1-overlap,nx_local+overlap
-          x_gridd(i, j, k) = heta(i, j, k)*wallnormalx(i, k)*shockhd(i, k)
-          x_grid(i, j, k) = wallsx(i, k) + wallnormalx(i, k)*shockh(i, k)*&
-  &         heta(i, j, k)
-          y_gridd(i, j, k) = heta(i, j, k)*wallnormaly(i, k)*shockhd(i, k)
-          y_grid(i, j, k) = wallsy(i, k) + wallnormaly(i, k)*shockh(i, k)*&
-  &         heta(i, j, k)
-          z_gridd(i, j, k) = heta(i, j, k)*wallnormalz(i, k)*shockhd(i, k)
-          z_grid(i, j, k) = wallsz(i, k) + wallnormalz(i, k)*shockh(i, k)*&
-  &         heta(i, j, k)
-          gcl_wd(i,j,k,1) = heta(i, j, k)*wallnormalx(i, k)*shockvd(i, k)
-          gcl_w(i,j,k,1) = wallnormalx(i, k)*shockv(i, k)*heta(i, j, k)
-          gcl_wd(i,j,k,2) = heta(i, j, k)*wallnormaly(i, k)*shockvd(i, k)
-          gcl_w(i,j,k,2) = wallnormaly(i, k)*shockv(i, k)*heta(i, j, k)
-          gcl_wd(i,j,k,3) = heta(i, j, k)*wallnormalz(i, k)*shockvd(i, k)
-          gcl_w(i,j,k,3) = wallnormalz(i, k)*shockv(i, k)*heta(i, j, k)
-        END DO
+  ALLOCATE(x_gridd(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
+& nz_local+overlap))
+  ALLOCATE(x_grid(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
+& nz_local+overlap))
+  x_gridd = 0.0_8
+  x_grid = 0.d0
+  ALLOCATE(y_gridd(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
+& nz_local+overlap))
+  ALLOCATE(y_grid(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
+& nz_local+overlap))
+  y_gridd = 0.0_8
+  y_grid = 0.d0
+  ALLOCATE(z_gridd(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
+& nz_local+overlap))
+  ALLOCATE(z_grid(1-overlap:nx_local+overlap, 1:ny_local, 1-overlap:&
+& nz_local+overlap))
+  z_gridd = 0.0_8
+  z_grid = 0.d0
+  gcl_wd = 0.0_8
+  DO k=1-overlap,nz_local+overlap
+    DO j=1,ny_local
+      DO i=1-overlap,nx_local+overlap
+        x_gridd(i, j, k) = heta(i, j, k)*wallnormalx(i, k)*shockhd(i, k)
+        x_grid(i, j, k) = wallsx(i, k) + wallnormalx(i, k)*shockh(i, k)*&
+&         heta(i, j, k)
+        y_gridd(i, j, k) = heta(i, j, k)*wallnormaly(i, k)*shockhd(i, k)
+        y_grid(i, j, k) = wallsy(i, k) + wallnormaly(i, k)*shockh(i, k)*&
+&         heta(i, j, k)
+        z_gridd(i, j, k) = heta(i, j, k)*wallnormalz(i, k)*shockhd(i, k)
+        z_grid(i, j, k) = wallsz(i, k) + wallnormalz(i, k)*shockh(i, k)*&
+&         heta(i, j, k)
+        gcl_wd(i,j,k,1) = heta(i, j, k)*wallnormalx(i, k)*shockvd(i, k)
+        gcl_w(i,j,k,1) = wallnormalx(i, k)*shockv(i, k)*heta(i, j, k)
+        gcl_wd(i,j,k,2) = heta(i, j, k)*wallnormaly(i, k)*shockvd(i, k)
+        gcl_w(i,j,k,2) = wallnormaly(i, k)*shockv(i, k)*heta(i, j, k)
+        gcl_wd(i,j,k,3) = heta(i, j, k)*wallnormalz(i, k)*shockvd(i, k)
+        gcl_w(i,j,k,3) = wallnormalz(i, k)*shockv(i, k)*heta(i, j, k)
       END DO
     END DO
-    CALL SF_GCL_GEOMETRY_D(x_grid, x_gridd, y_grid, y_gridd, z_grid, z_gridd, gcl_w(:,:,:,1), gcl_wd(:,:,:,1), gcl_w(:, &
-        & :,:,2), gcl_wd(:,:,:,2), gcl_w(:,:,:,3), gcl_wd(:,:,:,3), nx_local, ny_local, nz_local, overlap, gcl_a, &
-        & gcl_ad, gcl_at, gcl_atd, gcl_vol, gcl_vold, gcl_vt, gcl_vtd, gcl_b, gcl_bd, model==1)
-    deallocate(x_grid, y_grid, z_grid)
-    deallocate(x_gridd, y_gridd, z_gridd)
-  else
-    call sf_chain_geometry(shockh,shockv,wallsxdxi,wallsydxi,wallszdxi,wallsxdzeta,wallsydzeta,wallszdzeta, &
-      wallnormalx,wallnormaly,wallnormalz,wallnormalxdxi,wallnormalydxi,wallnormalzdxi, &
-      wallnormalxdzeta,wallnormalydzeta,wallnormalzdzeta,heta,hetadxi,hetadeta,hetadzeta, &
-      model,gcl_a,gcl_at,gcl_vol,gcl_vt,gcl_b, &
-      hd=shockhd,vd=shockvd,ad=gcl_ad,atd=gcl_atd,vold=gcl_vold,vtd=gcl_vtd,bd=gcl_bd)
-  endif
+  END DO
+  CALL SF_GCL_GEOMETRY_D(x_grid, x_gridd, y_grid, y_gridd, z_grid, z_gridd, gcl_w(:,:,:,1), gcl_wd(:,:,:,1), gcl_w(:, &
+      & :,:,2), gcl_wd(:,:,:,2), gcl_w(:,:,:,3), gcl_wd(:,:,:,3), nx_local, ny_local, nz_local, overlap, gcl_a, &
+      & gcl_ad, gcl_at, gcl_atd, gcl_vol, gcl_vold, gcl_vt, gcl_vtd, gcl_b, gcl_bd, model==1)
+  deallocate(x_grid, y_grid, z_grid)
+  deallocate(x_gridd, y_gridd, z_gridd)
   IF (ALLOCATED(jacod)) jacod = 0.0_8
   jacod = -(gcl_vold/gcl_vol**2)
   jaco = 1.d0/gcl_vol

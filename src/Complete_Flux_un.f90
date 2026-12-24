@@ -13,7 +13,6 @@ use FD5_Order,only:centered_x_slab,centered_y_slab,centered_z_slab
 use FD5_Order,only:xi_planes,eta_planes,zeta_planes,CO_FD_Upwind,CO_FD_Dowind,CO_FD_Center
 use FD1st_order,only:zero_derivative_halo
 use SF_CFD_Global,only:Select_Scheme
-use sf_chain_metrics,only:use_gcl,sf_chain_geometry
 use MPI_Global,only:exchange_boundary_z_numvar,npz0,rk_x_mode,begin_x_numvar,finish_x_numvar
 use SF_Constant,only:DPLUR_Methods,RK4_Methods
 use SF_CFD_Global,only:Select_Kind_Solver,accepted_lf_alpha,global_nx=>Nx
@@ -211,29 +210,20 @@ else
     gcl_vt(1-overlap:,1:,1-overlap:)=>stage_work(:,:,:,23)
     gcl_b(1-overlap:,1:,1-overlap:,1:)=>stage_work(:,:,:,19:21)
     associate(x_grid=>rho,y_grid=>u,z_grid=>v)
-    if(use_gcl.or.publish)then
-      do k=1-overlap,nz_local+overlap
-      do j=1,ny_local
-      do i=1-overlap,nx_local+overlap
-        x_grid(i,j,k)=wallsx(i,k)+wallnormalx(i,k)*shockh(i,k)*heta(i,j,k)
-        y_grid(i,j,k)=wallsy(i,k)+wallnormaly(i,k)*shockh(i,k)*heta(i,j,k)
-        z_grid(i,j,k)=wallsz(i,k)+wallnormalz(i,k)*shockh(i,k)*heta(i,j,k)
-        gcl_w(i,j,k,1)=wallnormalx(i,k)*shockv(i,k)*heta(i,j,k)
-        gcl_w(i,j,k,2)=wallnormaly(i,k)*shockv(i,k)*heta(i,j,k)
-        gcl_w(i,j,k,3)=wallnormalz(i,k)*shockv(i,k)*heta(i,j,k)
-      enddo
-      enddo
-      enddo
-    endif
-  if(use_gcl)then
-      call sf_gcl_geometry_stage(x_grid,y_grid,z_grid,gcl_w(:,:,:,1),gcl_w(:,:,:,2),gcl_w(:,:,:,3), nx_local,ny_local, &
-        & nz_local,overlap,gcl_a,gcl_at,gcl_vol,gcl_vt,gcl_b,gcl_dr,publish,model==1,thin_rhs)
-  else
-    call sf_chain_geometry(shockh,shockv,wallsxdxi,wallsydxi,wallszdxi,wallsxdzeta,wallsydzeta,wallszdzeta, &
-      wallnormalx,wallnormaly,wallnormalz,wallnormalxdxi,wallnormalydxi,wallnormalzdxi, &
-      wallnormalxdzeta,wallnormalydzeta,wallnormalzdzeta,heta,hetadxi,hetadeta,hetadzeta, &
-      model,gcl_a,gcl_at,gcl_vol,gcl_vt,gcl_b,dr=gcl_dr)
-  endif
+    do k=1-overlap,nz_local+overlap
+    do j=1,ny_local
+    do i=1-overlap,nx_local+overlap
+      x_grid(i,j,k)=wallsx(i,k)+wallnormalx(i,k)*shockh(i,k)*heta(i,j,k)
+      y_grid(i,j,k)=wallsy(i,k)+wallnormaly(i,k)*shockh(i,k)*heta(i,j,k)
+      z_grid(i,j,k)=wallsz(i,k)+wallnormalz(i,k)*shockh(i,k)*heta(i,j,k)
+      gcl_w(i,j,k,1)=wallnormalx(i,k)*shockv(i,k)*heta(i,j,k)
+      gcl_w(i,j,k,2)=wallnormaly(i,k)*shockv(i,k)*heta(i,j,k)
+      gcl_w(i,j,k,3)=wallnormalz(i,k)*shockv(i,k)*heta(i,j,k)
+    enddo
+    enddo
+    enddo
+    call sf_gcl_geometry_stage(x_grid,y_grid,z_grid,gcl_w(:,:,:,1),gcl_w(:,:,:,2),gcl_w(:,:,:,3), nx_local,ny_local, &
+      & nz_local,overlap,gcl_a,gcl_at,gcl_vol,gcl_vt,gcl_b,gcl_dr,publish,model==1,thin_rhs)
     if(.not.thin_rhs)then
     jaco=1.d0/gcl_vol
     invjacodt=gcl_vt

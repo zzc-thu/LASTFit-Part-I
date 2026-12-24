@@ -2,9 +2,6 @@ MODULE SF_CFD_Global
   use SF_Constant, only: ik,rk,NumVar
   use SF_Constant, only: LNS_Analysis,Unsteady_NS_Analysis,Steady_NS_Analysis
   implicit none
-  ! 0 normal output, 1 fixed 20-step benchmark, 2 quiet convergence run.
-  integer(ik) :: Steady_Run_Mode=0_ik
-  logical :: Cylinder_Plane=.false.
   
   LOGICAL             :: IfConverge=.FALSE. ! logical judge of the converge
   INTEGER( kind = ik ):: ModelType          ! Model Type: 1: 2.5D with homogeneous direction z, 
