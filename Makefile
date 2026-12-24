@@ -1,16 +1,15 @@
-# Intel MPI + Intel classic Fortran. CV50 convergence runs.
-PROFILE ?= ycsc-avx2
-ifneq ($(PROFILE),ycsc-avx2)
-$(error This benchmark requires PROFILE=ycsc-avx2)
-endif
-LIBS = -qmkl=sequential
-SRC_DIR = $(if $(wildcard src/Module_Constant.f90),src,.)
-.DEFAULT_GOAL := all
-.PHONY: all clean
+# LASTFit - Intel MPI + Intel Fortran
+
 FC = mpiifort -fc=ifort
 FFLAGS = -O3 -diag-disable=10448 -march=core-avx2 -mtune=core-avx2 -align array64byte -ip -qopt-report=5 -fp-model precise -fpp -heap-arrays -convert little_endian
-BUILD = build-avx2
-PROGRAM = LastFit1-avx2
+LIBS = -qmkl=sequential
+
+SRC_DIR = src
+BUILD = build
+PROGRAM = LastFit
+
+.DEFAULT_GOAL := all
+.PHONY: all clean
 OBJECTS = $(BUILD)/Calculate_AcDeri.o \
     $(BUILD)/Calculate_Flux.o \
     $(BUILD)/Calculate_Jaco.o \

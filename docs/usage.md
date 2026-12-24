@@ -3,11 +3,9 @@
 Use GNU Make on Linux with Intel MPI, Intel Fortran and MKL.
 The Makefile uses mpiifort with Intel Fortran Classic.
 
-On YCSC, use `make PROFILE=ycsc-avx2` to build `LastFit1-avx2` for the
-Intel compute nodes from the AMD login host. Load Intel MPI and Intel Fortran
-Classic first. This profile uses `mpiifort -fc=ifort` for `-ip` and level 5
-optimization reports. Its objects and reports go into `build-avx2/`.
-For single-node scaling on YCSC's 64-core Intel partition, reserve all
+Run `make` at the repository root to build `LastFit` for CPUs supporting AVX2.
+Object files and optimization reports go into `build/`.
+For single-node scaling on the tested 64-core Intel partition, reserve all
 64 CPUs in the allocation. Leave the partition's default per-CPU memory
 in place (3920 MiB per CPU on the tested partition). The job allocation
 and the number of active MPI ranks in a step are separate.
@@ -23,7 +21,7 @@ set -e
 ulimit -s unlimited
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 # Start in the case directory, with P and EXE exported at submission.
-srun --exact -N1 -n "${P:?set the block count}" -c1 --cpu-bind=cores "${EXE:?set the absolute path to LastFit1-avx2}"
+srun --exact -N1 -n "${P:?set the block count}" -c1 --cpu-bind=cores "${EXE:?set the absolute path to LastFit}"
 ```
 
 Use one step at a time, one rank per block, with a matching Config.cfg
@@ -31,7 +29,7 @@ in each case directory. Validate site-specific MPI launch settings before
 timing. An exclusive allocation does not remove physical memory limits.
 
 Build with Intel MPI, Intel Fortran and MKL using `make` at the repository root.
-Run `LastFit1-avx2` from a case directory containing Config.cfg, INIT, JACO,
+Run `LastFit` from a case directory containing Config.cfg, INIT, JACO,
 CheckFiles and RESU_STEADY. Match the number of MPI ranks to npx0 * npz0.
 
 The steady solver selector Select_Kind_Solver accepts three values.
@@ -84,7 +82,7 @@ required input files before starting MPI. Set `ranks` to the configured process 
 
 ```bash
 make
-solver="$PWD/LastFit1-avx2"
+solver="$PWD/LastFit"
 mkdir -p "${run_dir:?}"/{INIT,CheckFiles,JACO,RESU,RESU_STEADY,LNSResults,Pert}
 cd "$run_dir"
 mpirun -np "${ranks:?}" "$solver"

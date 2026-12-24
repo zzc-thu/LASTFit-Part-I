@@ -63,7 +63,7 @@ These options apply only to private RK4 stages with Model 1, a single
 spanwise partition, multiple streamwise partitions and at least five
 streamwise points per partition (Nx >= 5 * npx0). Published geometry
 and other layouts retain full halos.
-For example, use `LASTFIT_RK_X=2 mpiexec -n 4 ./LastFit1-avx2`
+For example, use `LASTFIT_RK_X=2 mpiexec -n 4 ./LastFit`
 for a case configured for four ranks along the streamwise direction.
 
 ## Metric exchange contract
@@ -111,13 +111,13 @@ root, run
 
 ```bash
 make
-mpiifort -fc=ifort -Ibuild-avx2 tests/metric_halo.f90 $(find build-avx2 -name '*.o' ! -name main.o) \
-  -qmkl=sequential -o build-avx2/metric_halo
+mpiifort -fc=ifort -Ibuild tests/metric_halo.f90 $(find build -name '*.o' ! -name main.o) \
+  -qmkl=sequential -o build/metric_halo
 for n in 1 4 6; do
-  mpiexec -n "$n" ./build-avx2/metric_halo || exit 1
+  mpiexec -n "$n" ./build/metric_halo || exit 1
 done
-mpiexec -n 4 ./build-avx2/metric_halo 9
-mpiexec -n 4 ./build-avx2/metric_halo 6
+mpiexec -n 4 ./build/metric_halo 9
+mpiexec -n 4 ./build/metric_halo 6
 ```
 
 The test checks the layout table without allocating the large grid. It

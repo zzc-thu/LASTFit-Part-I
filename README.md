@@ -21,7 +21,7 @@ evolution in a shared moving-shock framework with high-order finite differences.
 ## Build and Run
 
 Build with Intel MPI, Intel Fortran and MKL using `make` at the repository root.
-Run `LastFit1-avx2` from a case directory containing Config.cfg, INIT, JACO,
+Run `LastFit` from a case directory containing Config.cfg, INIT, JACO,
 CheckFiles and RESU_STEADY. Match the number of MPI ranks to npx0 * npz0.
 
 The steady solver selector Select_Kind_Solver accepts three values.

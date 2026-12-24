@@ -1,3 +1,4 @@
+! LastFit - Module_SFitting.f90
 ! This module is used to give the variables behind the shock surface
 ! by using the Rankine-Hugoniot relations, and the shock acceleration
 ! by using the Xiaolin Zhong's method (JCP 1999).

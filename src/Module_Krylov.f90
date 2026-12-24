@@ -1,3 +1,4 @@
+! LastFit - Module_Krylov.f90
 module Krylov_SubSpace
  use SF_Constant, only:ik,rk,NumVar,overlap,InnerGmresTol,MaxKrylovSubSpace,MaxRestartedNumber
  use SF_CFD_Global
@@ -268,7 +269,7 @@ module Krylov_SubSpace
    if(Select_Kind_Solver<1.or.Select_Kind_Solver>3)then
      ist=95;message='Select 1 (RK4), 2 (DPLUR) or 3 (GMRES).'
    else if(Select_Kind_Precon_Solver/=0)then
-     ist=96;message='Part1 requires Select_Kind_Precon_Solver=0 (no preconditioning).'
+     ist=96;message='This solver requires Select_Kind_Precon_Solver=0 (no preconditioning).'
    else if(Select_Kind_Solver==3.and.(GMRES_Dimension<1.or.GMRES_Dimension>128.or. &
            GMRES_Restarts<1.or.GMRES_Restarts>100))then
      ist=97;message='GMRES_Dimension must be 1..128 and GMRES_Restarts must be 1..100.'

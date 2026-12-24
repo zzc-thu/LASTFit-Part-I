@@ -21,7 +21,7 @@ printf 'BASE=%s BINARY=%s METRICS=discrete-GCL RK_X=%s STACK=%s\n' "$(<GIT_COMMI
 cd -- "$name"
 export SLURM_EXPORT_ENV=ALL
 srun --mpi=pmi2 --exact --kill-on-bad-exit=1 --nodes=1 --ntasks=8 --ntasks-per-node=8 \
-    --cpus-per-task=1 --cpu-bind=cores --distribution=block:block "$root/LastFit1-avx2" </dev/null
+    --cpus-per-task=1 --cpu-bind=cores --distribution=block:block "$root/LastFit" </dev/null
 read -r status steps seconds <convergence.txt
 [[ $status == CONVERGED || $status == STEP_LIMIT ]]
 [[ $steps =~ ^[0-9]+$ ]] && (( steps>0 && steps<=5000001 )) || exit 3

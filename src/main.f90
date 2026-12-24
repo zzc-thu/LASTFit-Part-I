@@ -1,4 +1,5 @@
-program LastFit1
+! LastFit - main.f90
+program LastFit
   use MPI_Global, only: Parallel_Initilize, Parallel_Finalize, MPI_Wtime,MyId,MPI_Abort,MPI_Barrier,MPI_COMM_WORLD,ierr
   use SF_CFD_Global, only: ModelType,AnalysisType,Phase_Locked,flow_results_directory
   use SF_Constant, only: Unsteady_NS_Analysis,LNS_Analysis
@@ -28,7 +29,7 @@ program LastFit1
     call LastFit_standard(start_time,phase_locked)
   endif
   call Parallel_Finalize
-end program LastFit1
+end program LastFit
 
 subroutine LastFit_standard(time_origin,phase_locked)
   use SF_CFD_Global,only:ShockH,Ucons0,nx_local,ny,nz_local

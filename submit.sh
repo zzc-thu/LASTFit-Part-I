@@ -10,12 +10,12 @@ flock -n 9 || { echo 'CV24 submission is in progress' >&2; exit 1; }
 names=(RK4 DPLUR GMRES)
 sha256sum --quiet -c SHA256SUMS
 source ./env.sh
-if [[ -s binary.sha256 ]]; then
+if [[ -s binary.sha256 ]] && grep -q "  LastFit$" binary.sha256; then
     sha256sum --quiet -c binary.sha256
 else
     echo "Compiling LASTFit (base $(<GIT_COMMIT)) with Intel AVX2. See build.log"
     if ! make -B -j4 >build.log 2>&1; then tail -n 60 build.log >&2; exit 1; fi
-    [[ -x LastFit1-avx2 ]]
+    [[ -x LastFit ]]
     flags=$(sed -n 's/^FFLAGS = //p' Makefile)
     count=$(grep -Fc -- "mpiifort -fc=ifort $flags -c " build.log || true)
     sources=(src/*.f90)
@@ -24,7 +24,7 @@ else
         exit 1
     fi
     echo "$count files compiled with $flags"
-    sha256sum LastFit1-avx2 >binary.sha256
+    sha256sum LastFit >binary.sha256
 fi
 options(){
     opts=(-p q_intel_share -J "CV24_$1" -N 1 -n 8 --ntasks-per-node=8

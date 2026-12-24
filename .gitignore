@@ -1,5 +1,3 @@
-/build-avx2/
-/LastFit1-avx2
 *.mod
 *.o
 *.optrpt
@@ -62,5 +60,4 @@ Thumbs.db
 *~
 /LastFit1
 /build/
-/LastFit1-avx2
-/build-avx2/
+/LastFit
