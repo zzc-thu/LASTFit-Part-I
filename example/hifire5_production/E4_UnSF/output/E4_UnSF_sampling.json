@@ -1,0 +1,162 @@
+{
+  "case": "E4_UnSF",
+  "window_status": "96 indexes and all 18432 referenced pieces verified, first/last geometry identical",
+  "steps": [
+    87360,
+    130585
+  ],
+  "start_cycle": 6,
+  "phase_count": 32,
+  "sample_count": 96,
+  "pieces_per_frame": 192,
+  "stride": 455,
+  "dt": 9.997006619679854e-08,
+  "forcing_frequency_nd": 687.0188376800149,
+  "period_nd": 0.0014555641638253868,
+  "epsilon": 0.0005,
+  "p_inf_nd": 0.01984126984126984,
+  "length_ref_m": 1.0,
+  "joint_coordinate_system": "identical point layout, common shock-fitted base geometry",
+  "max_cycle_probe_change": [
+    0.003282894209316866,
+    0.0026515392748600636
+  ],
+  "meridian_indices_1based": [
+    1,
+    41,
+    81,
+    121
+  ],
+  "meridian_theta_deg": [
+    0,
+    90,
+    180,
+    270
+  ],
+  "pressure_station_x_mm": [
+    0.236,
+    0.851,
+    2.235
+  ],
+  "pressure_station_brackets_1based": [
+    [
+      [
+        40,
+        41
+      ],
+      [
+        81,
+        82
+      ],
+      [
+        120,
+        121
+      ]
+    ],
+    [
+      [
+        40,
+        41
+      ],
+      [
+        81,
+        82
+      ],
+      [
+        120,
+        121
+      ]
+    ],
+    [
+      [
+        40,
+        41
+      ],
+      [
+        81,
+        82
+      ],
+      [
+        120,
+        121
+      ]
+    ],
+    [
+      [
+        40,
+        41
+      ],
+      [
+        81,
+        82
+      ],
+      [
+        120,
+        121
+      ]
+    ]
+  ],
+  "temperature_station_x_mm": [
+    0.224,
+    0.834,
+    2.152
+  ],
+  "temperature_station_brackets_1based": [
+    [
+      [
+        38,
+        39
+      ],
+      [
+        79,
+        80
+      ],
+      [
+        120,
+        121
+      ]
+    ],
+    [
+      [
+        38,
+        39
+      ],
+      [
+        79,
+        80
+      ],
+      [
+        120,
+        121
+      ]
+    ],
+    [
+      [
+        38,
+        39
+      ],
+      [
+        79,
+        80
+      ],
+      [
+        120,
+        121
+      ]
+    ],
+    [
+      [
+        38,
+        39
+      ],
+      [
+        79,
+        80
+      ],
+      [
+        120,
+        121
+      ]
+    ]
+  ]
+}

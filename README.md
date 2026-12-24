@@ -68,6 +68,15 @@ analytic initialization or a restart from the corresponding MPI layout.
 
 ## Examples
 
+### Manuscript results
+
+| Data | Grid | Contents |
+|---|---|---|
+| [HIFiRE-5](example/hifire5_production/) | 160 × 151 × 160 | Steady input, E-4 LNS and E-4, E-3, E-2 UnSF samples |
+| [Parabolic leading edge](example/parabolic_production/) | 181 × 97 × 8 and 181 × 121 × 8 | Steady input, LNS fields and archived LNS/UnSF profiles |
+
+### Compact examples
+
 | Case | Analysis | MPI ranks |
 |---|---|---:|
 | [Circular cylinder](example/circular_cylinder/) | Steady base flow | 8 |
@@ -79,7 +88,7 @@ analytic initialization or a restart from the corresponding MPI layout.
 Each case contains a configuration, reference grid, and restart or base-flow
 inputs. See the [case index](example/README.md) for data scope.
 Representative solver output is supplied in `output/` for field inspection.
-Postprocessed spectra, harmonic maps and plotting datasets are not distributed.
+The production directories above provide selected numerical results separately.
 
 ## Data integrity and scope
 
@@ -92,7 +101,7 @@ for case_dir in example/*/; do
 done
 ~~~
 
-The examples were archived with [revision 5202d2b](https://github.com/zzc-thu/LASTFit-Part-I/tree/5202d2bfa5a214da8082cb5ccf392d744c6c8a8e).
+The compact examples were archived with [revision 5202d2b](https://github.com/zzc-thu/LASTFit-Part-I/tree/5202d2bfa5a214da8082cb5ccf392d744c6c8a8e).
 The [verification report](https://github.com/zzc-thu/LASTFit-Part-I/blob/a6e9fddfb1d1d50d472788e753c410bb1b2e419f/docs/verification.md) describes the earlier tests.
 File integrity alone does not establish convergence with the current solver.
 

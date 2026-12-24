@@ -8,6 +8,15 @@ and representative solver output are supplied. Run calculations in isolated dire
 
 ## Case Index
 
+### Manuscript results
+
+| Data | Grid | Contents |
+|---|---|---|
+| [HIFiRE-5](hifire5_production/) | 160 × 151 × 160 | Steady input, E-4 LNS and E-4, E-3, E-2 UnSF samples |
+| [Parabolic leading edge](parabolic_production/) | 181 × 97 × 8 and 181 × 121 × 8 | Steady input, LNS fields and archived LNS/UnSF profiles |
+
+### Compact examples
+
 | Case | Analysis | Grid in primary configuration | MPI ranks | Input files for default run |
 |---|---|---:|---:|---|
 | [Circular cylinder](circular_cylinder/) | Steady nonlinear | 101 x 61 x 20 | 8 | `restart/` to `RESU/` |
@@ -28,7 +37,7 @@ HIFiRE also includes a one-rank steady configuration with a separate grid.
 - The blunt-cone output contains the four-piece 30 x 101 x 40 nose field. Its eight-rank restart belongs to the larger runnable case.
 - The [steady HIFiRE configuration](hifire5_acoustic/Config_steady.cfg) uses 90 x 41 x 40 on one rank. The four-rank acoustic input uses 90 x 81 x 160. Neither uses the 160 x 151 x 160 production grid.
 
-## Organization
+## Compact example organization
 
 ```text
 case/
@@ -53,5 +62,4 @@ Open grid PVTS headers, with every referenced piece available, to inspect meshes
 
 The MPI decomposition must match the restart. The supplied inputs are not
 complete manuscript reproduction datasets. Preserve them and modify only
-staged copies during a run. Postprocessed spectra, harmonic maps and
-plotting datasets are excluded from this repository.
+staged copies during a run. See the production directories above for the available phase samples and harmonic data.
