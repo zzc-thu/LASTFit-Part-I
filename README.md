@@ -68,27 +68,14 @@ analytic initialization or a restart from the corresponding MPI layout.
 
 ## Examples
 
-### Manuscript results
+The [case index](example/) links to the data for each calculation.
 
-| Data | Grid | Contents |
-|---|---|---|
-| [HIFiRE-5](example/hifire5_production/) | 160 × 151 × 160 | Steady input, E-4 LNS and E-4, E-3, E-2 UnSF samples |
-| [Parabolic leading edge](example/parabolic_production/) | 181 × 97 × 8 and 181 × 121 × 8 | Steady input, LNS fields and archived LNS/UnSF profiles |
-
-### Compact examples
-
-| Case | Analysis | MPI ranks |
-|---|---|---:|
-| [Circular cylinder](example/circular_cylinder/) | Steady base flow | 8 |
-| [Parabolic leading edge](example/parabolic_nonlinear/) | Nonlinear acoustic response | 1 |
-| [Parabolic leading edge, LNS](example/parabolic_lns/) | AD-LNS response | 1 |
-| [Blunt cone at incidence](example/blunt_cone_aoa1/) | Three-dimensional base flow | 8 |
-| [HIFiRE-5-type elliptic cone](example/hifire5_acoustic/) | Steady / nonlinear acoustic response | 1 / 4 |
-
-Each case contains a configuration, reference grid, and restart or base-flow
-inputs. See the [case index](example/README.md) for data scope.
-Representative solver output is supplied in `output/` for field inspection.
-The production directories above provide selected numerical results separately.
+| Case | Calculations |
+|---|---|
+| [Circular cylinder](example/circular_cylinder/) | Steady base flow |
+| [Blunt cone at incidence](example/blunt_cone_aoa1/) | Steady base flow |
+| [Parabolic leading edge](example/parabolic/) | Steady base flow, UnSF and LNS |
+| [HIFiRE-5](example/hifire5/) | Steady base flow, LNS and three UnSF amplitudes |
 
 ## Data integrity and scope
 
@@ -101,7 +88,6 @@ for case_dir in example/*/; do
 done
 ~~~
 
-The compact examples were archived with [revision 5202d2b](https://github.com/zzc-thu/LASTFit-Part-I/tree/5202d2bfa5a214da8082cb5ccf392d744c6c8a8e).
 The [verification report](https://github.com/zzc-thu/LASTFit-Part-I/blob/a6e9fddfb1d1d50d472788e753c410bb1b2e419f/docs/verification.md) describes the earlier tests.
 File integrity alone does not establish convergence with the current solver.
 

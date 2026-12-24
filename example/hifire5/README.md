@@ -1,5 +1,7 @@
 # HIFiRE-5 acoustic response
 
+[Case index](../README.md) · [Base flow](baseflow/) · [Checksums](SHA256SUMS)
+
 The production grid has 160 × 151 × 160 points and 12 × 16 MPI ranks.
 The four calculations used byte-identical steady flow and shock files.
 [baseflow/restart](baseflow/restart/) contains all 192 pairs, grouped by rank.
@@ -15,8 +17,7 @@ actually used for the acoustic runs is the archived binary state.
 
 Each directory preserves the sampling-stage Config.cfg. These are historical
 continuation settings. A restart at the sampling boundary would also require
-the corresponding transient checkpoint. For a small runnable example see
-[the compact case](../hifire5_acoustic/).
+the corresponding transient checkpoint.
 
 ## Inspect the results
 
