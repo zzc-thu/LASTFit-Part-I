@@ -1,11 +1,11 @@
 {
   "case": "E3_UnSF",
-  "window_status": "96 indexes and all 18432 referenced pieces verified, first/last geometry identical",
+  "window_status": "complete",
   "steps": [
-    101920,
-    145145
+    174720,
+    217945
   ],
-  "start_cycle": 7,
+  "start_cycle": 12,
   "phase_count": 32,
   "sample_count": 96,
   "pieces_per_frame": 192,
@@ -18,8 +18,8 @@
   "length_ref_m": 1.0,
   "joint_coordinate_system": "identical point layout, common shock-fitted base geometry",
   "max_cycle_probe_change": [
-    0.00260373069264965,
-    0.000739246450281471
+    0.0005563486495770679,
+    0.00013779671112100914
   ],
   "meridian_indices_1based": [
     1,
@@ -158,5 +158,7 @@
         121
       ]
     ]
-  ]
+  ],
+  "wall_archive_sha256": "04b04fb4bafdd0a33ff2d9f98a18760e00bf63a89f27bdbf18db00d6d605861c",
+  "meridian_archive_sha256": "daadd65e12b5150db142d04053d1f28631793d6a39a9210e93ceeb2d7a42d1ca"
 }
