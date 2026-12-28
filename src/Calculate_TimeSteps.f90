@@ -169,17 +169,23 @@ subroutine calculate_lns_base_cfl(display_cfl)
   real(rk) :: gz(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap)
   real(rk) :: alpha(3),metric_norm(3),viscous,local_rate,global_rate
   integer :: i,j,k,d
+  real(8)::ray_g(3,nx_local,nz_local)
 
   do j=1,ny
     gx(:,j,:)=WallNormalX*ShockV_steady*Heta(:,j,:)
     gy(:,j,:)=WallNormalY*ShockV_steady*Heta(:,j,:)
     gz(:,j,:)=WallNormalZ*ShockV_steady*Heta(:,j,:)
   enddo
+    if(modeltype==2.or.modeltype==4)then
+    call sf_ray_geometry(nx_local,ny,nz_local,overlap,ShockH_steady,ShockV_steady, &
+      ShockH_steady,ShockV_steady,.false.,a,at,vol,vol_t,b,ray_g)
+    else
   call sf_gcl_geometry( &
       spread(WallSx,2,ny)+spread(WallNormalX*ShockH_steady,2,ny)*Heta, &
       spread(WallSy,2,ny)+spread(WallNormalY*ShockH_steady,2,ny)*Heta, &
       spread(WallSz,2,ny)+spread(WallNormalZ*ShockH_steady,2,ny)*Heta,gx,gy,gz, &
       nx_local,ny,nz_local,overlap,a,at,vol,vol_t,b,deriv,.false.,ModelType==1)
+    endif
   do d=1,3
     gx=a(:,:,:,d,1)*U0+a(:,:,:,d,2)*V0+a(:,:,:,d,3)*W0+b(:,:,:,d)
     gy=sqrt(sum(a(:,:,:,d,:)**2,dim=4))*sqrt(Gamma*P0/Rho0)

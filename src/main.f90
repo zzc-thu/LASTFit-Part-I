@@ -168,6 +168,13 @@ subroutine LastFit_standard(time_origin,phase_locked)
         call GMRES_iteration(reuse_flux=Iteration>1_ik)
       end select
       call Output_Brief_Information(Iteration,time_origin)
+      if(ModelType==2.or.ModelType==4)then
+        if(Iteration==1.or.mod(Iteration,StepsOutputScreen)==0.or.Iteration==TotalTimeSteps.or.IfConverge)then
+          call sf_monitor_nyquist(Iteration)
+          if(ModelType==2)call sf_monitor_pole(Iteration)
+          if(Select_Kind_Solver==GMRES_Methods)call sf_check_steady_geometry(Iteration)
+        endif
+      endif
       call OutputResults(Iteration)
       if(sync_timing.or.Iteration==TotalTimeSteps.or.IfConverge)call MPI_Barrier(MPI_COMM_WORLD,ierr)
       last_timed_step=Iteration
@@ -317,3 +324,177 @@ subroutine LastFit_standard(time_origin,phase_locked)
 
 
 end subroutine LastFit_standard
+
+! Track physical azimuthal harmonics separately from non-regular
+! m=1 behavior. Only observe the solution, never modify H or V.
+subroutine sf_monitor_pole(step)
+use mpi
+use MPI_Global,only:npx,npz,myid,i_offset,k_offset
+use SF_CFD_Global,only:shockh,shockv,nx_local,nz_local,nz
+use SF_Constant,only:ik
+implicit none
+integer(ik),intent(in)::step
+integer i,k,j,ier,iu,m,l
+real(8) a(2,3,2,2),b(2,3,2,2),theta,ph(2)
+a=0.d0
+do k=1,nz_local
+ theta=2.d0*acos(-1.d0)*dble(k_offset(npz)+k-2)/dble(nz)
+ do i=1,nx_local
+  j=i_offset(npx)+i-1
+  if(j>2)cycle
+  do m=1,3
+   ph=[cos(m*theta),sin(m*theta)]/dble(nz)
+   a(:,m,j,1)=a(:,m,j,1)+ph*shockh(i,k)
+   a(:,m,j,2)=a(:,m,j,2)+ph*shockv(i,k)
+  enddo
+ enddo
+enddo
+call MPI_Reduce(a,b,size(a),MPI_DOUBLE_PRECISION,MPI_SUM,0,MPI_COMM_WORLD,ier)
+if(myid==0)then
+ open(newunit=iu,file='pole.dat',status='unknown',position='append')
+ write(iu,'(i10,8(1x,es22.13))') step,((norm2(b(:,m,1,l)),m=1,3),norm2(b(:,1,1,l)-b(:,1,2,l)/3.d0),l=1,2)
+ close(iu)
+endif
+end subroutine sf_monitor_pole
+
+subroutine sf_monitor_nyquist(step)
+ use mpi
+ use MPI_Global, only: npx,npz,myid,i_offset,k_offset
+ use SF_CFD_Global, only: shockh,shockv,nx_local,nz_local,nx,nz
+ use SF_Constant, only: ik
+ implicit none
+ integer(ik),intent(in)::step
+ integer i,k,j,ier,unit0
+ real(8) a(nx,2),b(nx,2),sg
+ if(mod(nz,2)/=0)return
+ a=0.d0
+ do k=1,nz_local
+   sg=(-1.d0)**(k_offset(npz)+k-2)/dble(nz)
+   do i=1,nx_local
+     j=i_offset(npx)+i-1
+     a(j,1)=a(j,1)+sg*shockh(i,k)
+     a(j,2)=a(j,2)+sg*shockv(i,k)
+   enddo
+ enddo
+ call MPI_Reduce(a,b,2*nx,MPI_DOUBLE_PRECISION,MPI_SUM,0,MPI_COMM_WORLD,ier)
+ if(myid==0)then
+   open(newunit=unit0,file='nyquist.dat',status='unknown',position='append')
+   write(unit0,'(i10,2(1x,es22.13,1x,i3))')step,maxval(abs(b(:,1))),maxloc(abs(b(:,1)),1), &
+       maxval(abs(b(:,2))),maxloc(abs(b(:,2)),1)
+   close(unit0)
+ endif
+end subroutine
+
+! Diagnostics of the accepted steady state only. No correction or filtering.
+subroutine sf_check_steady_geometry(step)
+ use mpi
+ use sf_cfd_global
+ use mpi_global,only:myid
+ use sf_constant,only:o=>overlap,ik
+ use ieee_arithmetic,only:ieee_is_finite
+ implicit none
+ integer(ik),intent(in)::step
+ integer m,n,ii,kk,l,d,pa,ier,iu
+ real(8),dimension(1-o:nx_local+o,ny,1-o:nz_local+o)::f,df,r
+ real(8) loc(14),worst(14),up(5),dn(5),nm(3),spd,delta0,qq(5)
+real(8),allocatable,dimension(:,:,:,:)::unitx,unity,unitz,dc
+ m=nx_local;n=nz_local
+if((modeltype==2.or.modeltype==4).and.select_scheme==5)then
+ allocate(dc(5,1-o:m+o,ny,1-o:n+o))
+ allocate(unitx,unity,unitz,mold=dc)
+ dc=0.d0;unitx=0.d0;unity=0.d0;unitz=0.d0
+ unitx(1,:,:,:)=1.d0;unity(2,:,:,:)=1.d0;unitz(3,:,:,:)=1.d0
+ call sf_ray_flux_split(m,ny,n,o,shockh,shockh,.false.,unitx,unity,unitz,dc)
+endif
+ loc=0.d0
+ if(any(.not.ieee_is_finite(jaco(1:m,:,1:n))).or.any(jaco(1:m,:,1:n)<=0.d0) .or. &
+    any(.not.ieee_is_finite(ucons0(:,1:m,:,1:n))).or.any(ucons0(1,1:m,:,1:n)<=0.d0).or. &
+    any(.not.ieee_is_finite(p(1:m,:,1:n))).or.any(p(1:m,:,1:n)<=0.d0).or. &
+    any(.not.ieee_is_finite(shockh(1:m,1:n))).or.any(shockh(1:m,1:n)<=0.d0).or. &
+    any(.not.ieee_is_finite(shockv(1:m,1:n))))then
+   write(*,*)'Nonphysical steady state, step,rank',step,myid
+   call MPI_Abort(MPI_COMM_WORLD,88,ier)
+ endif
+ do l=1,4
+  r=0
+  if(l==4)r=invjacodt
+
+  do d=1,3
+   pa=merge(1,-1,d==1)
+   select case(3*(l-1)+d)
+   case(1)
+    f=dxidx/jaco
+   case(2)
+    f=detadx/jaco
+   case(3)
+    f=dzetadx/jaco
+   case(4)
+    f=dxidy/jaco
+   case(5)
+    f=detady/jaco
+   case(6)
+    f=dzetady/jaco
+   case(7)
+    f=dxidz/jaco
+   case(8)
+    f=detadz/jaco
+   case(9)
+    f=dzetadz/jaco
+   case(10)
+    f=dxidt/jaco
+   case(11)
+    f=detadt/jaco
+   case(12)
+    f=dzetadt/jaco
+   end select
+   call sf_metric_grad(df,f,d,pa,2,m,ny,n,o)
+   r(1:m,:,1:n)=r(1:m,:,1:n)+df(1:m,:,1:n)
+  enddo
+  if(l<=3.and.allocated(dc))r(1:m,:,1:n)=r(1:m,:,1:n)+dc(l,1:m,:,1:n)
+ if(.not.all(ieee_is_finite(r(1:m,:,1:n))))call MPI_Abort(MPI_COMM_WORLD,90,ier)
+  loc(l)=maxval(abs(r(1:m,:,1:n)))
+ enddo
+ loc(12)=-minval(1.d0/jaco(1:m,:,1:n))
+ loc(13)=-huge(1.d0)
+ loc(14)=-minval(p(1:m,:,1:n))
+ up=[rho_inf,rho_inf*u_inf,rho_inf*v_inf,rho_inf*w_inf, &
+     p_inf/(gamma-1.d0)+0.5d0*rho_inf*(u_inf**2+v_inf**2+w_inf**2)]
+ do kk=1,n
+ do ii=1,m
+   nm=[detadx(ii,ny,kk),detady(ii,ny,kk),detadz(ii,ny,kk)]/nablaeta(ii,ny,kk)
+   spd=-detadt(ii,ny,kk)/nablaeta(ii,ny,kk)
+   delta0=dot_product(nm,up(2:4))/rho_inf-spd
+   dn=ucons0(:,ii,ny,kk)
+   qq=ale_jump_flux(dn)-ale_jump_flux(up)
+   if(.not.all(ieee_is_finite(qq)).or..not.all(ieee_is_finite([shockvn(ii,kk), &
+      shocknormalx(ii,kk),shocknormaly(ii,kk),shocknormalz(ii,kk)])))call MPI_Abort(MPI_COMM_WORLD,89,ier)
+   loc(5:9)=max(loc(5:9),abs(qq))
+   loc(10)=max(loc(10),abs(spd-shockvn(ii,kk)))
+   loc(11)=max(loc(11),maxval(abs(nm-[shocknormalx(ii,kk),shocknormaly(ii,kk),shocknormalz(ii,kk)])))
+   loc(13)=max(loc(13),-abs(delta0)*sqrt(rho_inf/(gamma*p_inf)))
+ enddo
+ enddo
+ call MPI_Reduce(loc,worst,14,MPI_DOUBLE_PRECISION,MPI_MAX,0,MPI_COMM_WORLD,ier)
+ if(myid==0)then
+   open(newunit=iu,file='geometry.dat',status='unknown',position='append')
+   write(iu,'(i10,14(1x,es24.15))')step,worst(1:11),-worst(12:14)
+   close(iu)
+   ! Diagnostics only. Never modify the accepted solution on failure.
+   if(.not.all(ieee_is_finite(worst)).or.maxval(worst(1:11))>1.d-10.or. &
+       worst(12)>=0.d0.or.worst(13)>=-1.d0.or.worst(14)>=0.d0)then
+     write(*,*)'Steady geometry/RH check failed. See geometry.dat at step',step
+     call MPI_Abort(MPI_COMM_WORLD,91,ier)
+   endif
+ endif
+contains
+ function ale_jump_flux(q0)result(fl)
+  real(8),intent(in)::q0(5)
+  real(8) fl(5),un0,p0
+  un0=dot_product(nm,q0(2:4))/q0(1)
+  p0=(gamma-1.d0)*(q0(5)-0.5d0*sum(q0(2:4)**2)/q0(1))
+  fl=(un0-spd)*q0
+  fl(2:4)=fl(2:4)+p0*nm
+  fl(5)=fl(5)+p0*un0
+ end function
+end subroutine
+

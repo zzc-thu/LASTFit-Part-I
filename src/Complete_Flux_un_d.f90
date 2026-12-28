@@ -168,6 +168,9 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
 & :nz_local+overlap)
   REAL*8, INTENT(OUT) :: shockxtaud(1-overlap:nx_local+overlap, 1-&
 & overlap:nz_local+overlap)
+    real(8)::ray_g(3,nx_local,nz_local)
+    real(8),dimension(nx_local,nz_local)::rs,rb,rsd,rbd
+    integer ray_d
   real(8),allocatable :: outdxi(:,:,:,:),outdxid(:,:,:,:)
   INTEGER :: i, j, k, l
   real(8),allocatable :: lf_sigma(:,:,:,:),lf_sigmad(:,:,:,:)
@@ -510,9 +513,18 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
       END DO
     END DO
   END DO
+    if(model==2.or.model==4)then
+    call sf_ray_geometry(nx_local,ny_local,nz_local,overlap,shockh,shockv,shockh,shockv,.false., &
+      gcl_a,gcl_at,gcl_vol,gcl_vt,gcl_b,ray_g)
+    call sf_ray_geometry(nx_local,ny_local,nz_local,overlap,shockh,shockv,shockhd,shockvd,.true., &
+      gcl_ad,gcl_atd,gcl_vold,gcl_vtd,gcl_bd,ray_g)
+    call sf_ray_speed(nx_local,ny_local,nz_local,overlap,shockh,shockv,shockhd,shockvd,.true., &
+      gcl_a,gcl_at,gcl_ad,gcl_atd,ray_g,rs,rb,rsd,rbd)
+    else
   CALL SF_GCL_GEOMETRY_D(x_grid, x_gridd, y_grid, y_gridd, z_grid, z_gridd, gcl_w(:,:,:,1), gcl_wd(:,:,:,1), gcl_w(:, &
       & :,:,2), gcl_wd(:,:,:,2), gcl_w(:,:,:,3), gcl_wd(:,:,:,3), nx_local, ny_local, nz_local, overlap, gcl_a, &
       & gcl_ad, gcl_at, gcl_atd, gcl_vol, gcl_vold, gcl_vt, gcl_vtd, gcl_b, gcl_bd, model==1)
+    endif
   deallocate(x_grid, y_grid, z_grid)
   deallocate(x_gridd, y_gridd, z_gridd)
   IF (ALLOCATED(jacod)) jacod = 0.0_8
@@ -620,6 +632,10 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
       shockytau(i, k) = wallnormaly(i, k)*shockv(i, k)
       shockztaud(i, k) = wallnormalz(i, k)*shockvd(i, k)
       shockztau(i, k) = wallnormalz(i, k)*shockv(i, k)
+    if(model==2.or.model==4)then
+      shockvn(i,k)=-detadt(i,j,k)/nablaeta(i,j,k)
+      shockvnd(i,k)=(-detadtd(i,j,k)-shockvn(i,k)*nablaetad(i,j,k))/nablaeta(i,j,k)
+    else
       shockvnd(i, k) = shockxtau(i, k)*shocknormalxd(i, k) + &
 &       shocknormalx(i, k)*shockxtaud(i, k) + shockytau(i, k)*&
 &       shocknormalyd(i, k) + shocknormaly(i, k)*shockytaud(i, k) + &
@@ -627,6 +643,7 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
 &       shockztaud(i, k)
       shockvn(i, k) = shocknormalx(i, k)*shockxtau(i, k) + shocknormaly(&
 &       i, k)*shockytau(i, k) + shocknormalz(i, k)*shockztau(i, k)
+    endif
       temp0 = gcl_at(i,j,k,2)
       temp1 = gcl_at(i,j,k,4)
       temp2 = gcl_at(i,j,k,5)
@@ -652,7 +669,8 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
     END DO
   END DO
   end block
-  CALL SF_PROJECT_GIVEN_NORMAL_D(ucons0, ucons0d, shockv, shockvd, &
+  CALL SF_PROJECT_GIVEN_NORMAL_D(ucons0, ucons0d, merge(shockvn,shockv,model==2.or.model==4), &
+     merge(shockvnd,shockvd,model==2.or.model==4), &
 &                          shocknormalx, shocknormalxd, shocknormaly, &
 &                          shocknormalyd, shocknormalz, shocknormalzd, &
 &                          wallnormalx, wallnormaly, wallnormalz, &
@@ -1004,6 +1022,11 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
   call move_alloc(outdxid, invfluxd)
   invfluxd = fpdxid + gpdetad + hpdzetad + fmdxid + gmdetad + hmdzetad
   invflux = fpdxi + gpdeta + hpdzeta + fmdxi + gmdeta + hmdzeta
+  if(model==2.or.model==4)then
+    call sf_ray_flux_split(nx_local,ny_local,nz_local,overlap,shockh,shockh,.false.,invf,invg,invh,invflux)
+    call sf_ray_flux_split(nx_local,ny_local,nz_local,overlap,shockh,shockh,.false.,invfd,invgd,invhd,invfluxd)
+    call sf_ray_flux_split(nx_local,ny_local,nz_local,overlap,shockh,shockhd,.true.,invf,invg,invh,invfluxd)
+  endif
   ! Keep the six-term inviscid sum in its original order before recycling.
   deallocate(gmdeta, hpdzeta, hmdzeta)
   deallocate(gmdetad, hpdzetad, hmdzetad)
@@ -1425,6 +1448,11 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
         sum_l5_fg_fd = sum_l5_fg_fd + fg_f*l5d(l) + l5(l)*fg_fd
         sum_l5_fg_f = sum_l5_fg_f + l5(l)*fg_f
       END DO
+    if(model==2.or.model==4)then
+      shockac(i,k)=((sum_l5_fg-sum_l5_fg_f)/sum_l5_u-rb(i,k))/rs(i,k)
+      shockacd(i,k)=((sum_l5_fgd-sum_l5_fg_fd-(sum_l5_fg-sum_l5_fg_f)*sum_l5_ud/sum_l5_u)/sum_l5_u &
+          -rbd(i,k)-rsd(i,k)*shockac(i,k))/rs(i,k)
+    else
       shockacd(i, k) = (sum_l5_fgd-sum_l5_fg*sum_l5_ud/sum_l5_u)/&
 &       sum_l5_u - shockxtau(i, k)*ax_taud(i, k) - ax_tau(i, k)*&
 &       shockxtaud(i, k) - shockytau(i, k)*ay_taud(i, k) - ay_tau(i, k)*&
@@ -1441,6 +1469,7 @@ SUBROUTINE SF_COUPLED_PRIMAL_D(ucons_in, ucons_ind, shockh_in, &
 &       shocknormalxd(i, k)+wallnormaly(i, k)*shocknormalyd(i, k)+&
 &       wallnormalz(i, k)*shocknormalzd(i, k)))/temp4
       shockac(i, k) = temp3
+    endif
     END DO
   END DO
   ! Remaining local allocatables are released on return.
@@ -2892,7 +2921,8 @@ SUBROUTINE SF_BASEFLOW_RESIDUAL_D(ucons_in, ucons_ind, shockh_in, &
   END IF
   DEALLOCATE(dzdzeta)
   diag(1) = MINVAL(jaco(1:nx_local, :, 1:nz_local))
-  CALL SF_PROJECT_GIVEN_NORMAL_D(ucons0, ucons0d, shockv, shockvd, &
+  CALL SF_PROJECT_GIVEN_NORMAL_D(ucons0, ucons0d, merge(shockvn,shockv,model==2.or.model==4), &
+     merge(shockvnd,shockvd,model==2.or.model==4), &
 &                          shocknormalx, shocknormalxd, shocknormaly, &
 &                          shocknormalyd, shocknormalz, shocknormalzd, &
 &                          wallnormalx, wallnormaly, wallnormalz, &
@@ -4446,9 +4476,13 @@ SUBROUTINE SF_PROJECT_GIVEN_NORMAL_D(q, qd, sv, svd, snx, snxd, sny, &
     DO i=1,nx
       temp3 = wnx(i, k)*snx(i, k) + wny(i, k)*sny(i, k) + wnz(i, k)*snz(&
 &       i, k)
+    if(model==2.or.model==4)then
+      vn=sv(i,k);vnd=svd(i,k)
+    else
       vnd = temp3*svd(i, k) + sv(i, k)*(wnx(i, k)*snxd(i, k)+wny(i, k)*&
 &       snyd(i, k)+wnz(i, k)*snzd(i, k))
       vn = sv(i, k)*temp3
+    endif
       deltad = snx(i, k)*ufd(i, j, k) + uf(i, j, k)*snxd(i, k) + sny(i, &
 &       k)*vfd(i, j, k) + vf(i, j, k)*snyd(i, k) + snz(i, k)*wfd(i, j, k&
 &       ) + wf(i, j, k)*snzd(i, k) - vnd

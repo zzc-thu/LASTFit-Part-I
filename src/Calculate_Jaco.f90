@@ -4,6 +4,8 @@ subroutine Calculate_Jaco
  use SF_CFD_Global
  implicit none
  integer::i,j,k
+    real(8)::ray_g(3,nx_local,nz_local)
+    integer ray_d
     real(8)::gcl_a(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap,3,3),gcl_at(1-overlap:nx_local+overlap, &
       & ny,1-overlap:nz_local+overlap,5),gcl_b(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap,3)
     real(8)::gcl_vol(1-overlap:nx_local+overlap,ny,1-overlap:nz_local+overlap),gcl_vt(1-overlap:nx_local+overlap,ny, &
@@ -25,8 +27,18 @@ accepted_lf_alpha=0.d0
     enddo
     enddo
     enddo
+    if(modeltype==2.or.modeltype==4)then
+    call sf_ray_geometry(nx_local,ny,nz_local,overlap,shockh,shockv,shockh,shockv,.false., &
+      gcl_a,gcl_at,gcl_vol,gcl_vt,gcl_b,ray_g)
+    do ray_d=1,3
+      call sf_metric_grad(gcl_dr(:,:,:,1,ray_d),x_grid,ray_d,1,1,nx_local,ny,nz_local,overlap)
+      call sf_metric_grad(gcl_dr(:,:,:,2,ray_d),y_grid,ray_d,1,1,nx_local,ny,nz_local,overlap)
+      call sf_metric_grad(gcl_dr(:,:,:,3,ray_d),z_grid,ray_d,1,1,nx_local,ny,nz_local,overlap)
+    enddo
+    else
     call sf_gcl_geometry(x_grid,y_grid,z_grid,gcl_w(:,:,:,1),gcl_w(:,:,:,2),gcl_w(:,:,:,3), nx_local,ny,nz_local, &
       & overlap,gcl_a,gcl_at,gcl_vol,gcl_vt,gcl_b,gcl_dr,.true.,modeltype==1)
+    endif
     jaco=1.d0/gcl_vol
     invjacodt=gcl_vt
     dxdxi=gcl_dr(:,:,:,1,1)
@@ -62,7 +74,11 @@ accepted_lf_alpha=0.d0
       shockxtau(i,k)=wallnormalx(i,k)*shockv(i,k)
       shockytau(i,k)=wallnormaly(i,k)*shockv(i,k)
       shockztau(i,k)=wallnormalz(i,k)*shockv(i,k)
+    if(modeltype==2.or.modeltype==4)then
+      shockvn(i,k)=-detadt(i,j,k)/nablaeta(i,j,k)
+    else
       shockvn(i,k)=shocknormalx(i,k)*shockxtau(i,k)+shocknormaly(i,k)*shockytau(i,k)+shocknormalz(i,k)*shockztau(i,k)
+    endif
       gcl_dot=shocknormalx(i,k)*gcl_at(i,j,k,2)+shocknormaly(i,k)*gcl_at(i,j,k,4)+shocknormalz(i,k)*gcl_at(i,j,k,5)
       ax_tau(i,k)=jaco(i,j,k)*(gcl_at(i,j,k,2)-shocknormalx(i,k)*gcl_dot)/nablaeta(i,j,k)
       ay_tau(i,k)=jaco(i,j,k)*(gcl_at(i,j,k,4)-shocknormaly(i,k)*gcl_dot)/nablaeta(i,j,k)
@@ -1336,3 +1352,283 @@ endif
  speed(3,:,:,:)=(sqrt(bigu_zeta**2+(LaxFriSmall*cs*nablazeta)**2)+cs*nablazeta)/jaco
  call sf_lf_bounds(alpha,speed,nx_local,ny,nz_local,overlap)
 end subroutine
+
+
+! Wall-normal ray map X = W + q b, q = H heta. Integrate the cofactors
+! along each straight ray before taking the *same* tensor derivatives.
+! A^eta = W_z cross W_x + D_z P_x - D_x P_z. A^x = D_y P_z,
+! A^z = -D_y P_x.  Omega = D_y F, B^eta = -F_t, B^x = B^z = 0.
+! No discrete Leibniz rule is needed. Linear mode differentiates every term.
+subroutine sf_ray_geometry(nx,ny,nz,o,h,v,hd,vd,linear,a,at,vol,vt,bt,gg)
+use MPI_Global,only:npx,npx0
+use FD5_Order,only:CO_FD_Center
+use SF_CFD_Global,only:Select_Scheme,ModelType
+ use SF_CFD_Global,only:WallSXdxi,WallSYdxi,WallSZdxi,WallSXdzeta,WallSYdzeta,WallSZdzeta, &
+  WallNormalX,WallNormalY,WallNormalZ,WallNormalXdxi,WallNormalYdxi,WallNormalZdxi, &
+  WallNormalXdzeta,WallNormalYdzeta,WallNormalZdzeta,heta
+ implicit none
+ integer,intent(in):: nx,ny,nz,o
+ logical,intent(in):: linear
+ real(8),dimension(1-o:nx+o,1-o:nz+o),intent(in)::h,v,hd,vd
+ real(8),intent(out)::a(1-o:nx+o,ny,1-o:nz+o,3,3),at(1-o:nx+o,ny,1-o:nz+o,5), &
+   bt(1-o:nx+o,ny,1-o:nz+o,3),gg(3,nx,nz)
+ real(8),dimension(1-o:nx+o,ny,1-o:nz+o),intent(out)::vol,vt
+ real(8),dimension(1-o:nx+o,ny,1-o:nz+o)::f,r,px,pz
+ real(8),dimension(1-o:nx+o,1-o:nz+o)::tx,tz,rx,rz
+ real(8),dimension(3,nx,nz)::cx,cz,ux,uz,aw
+ real(8),dimension(3)::b,x,z,bx,bz
+ integer i,j,k,l,d,m
+ integer,parameter::slot(3)=[2,4,5]
+ real(8) q,qt,qd,qtd,g,gp
+real(8) cpair(1-o:nx+o,1-o:nz+o,3,2),s(1-o:nx+o,ny,1-o:nz+o,2),t(1-o:nx+o,1-o:nz+o,2)
+real(8) wc(2)
+integer ip,ib
+logical split
+split=(ModelType==2.or.ModelType==4).and.Select_Scheme==5
+if(split)call sf_pair_fields(nx,ny,nz,o,h,v,hd,vd,linear,.false.,cpair,s,t)
+ bt=0.d0;at=0.d0
+ f=0.d0;px=0.d0;pz=0.d0
+ do k=1,nz
+ do i=1,nx
+   b=[wallnormalx(i,k),wallnormaly(i,k),wallnormalz(i,k)]
+   bx=[wallnormalxdxi(i,k),wallnormalydxi(i,k),wallnormalzdxi(i,k)]
+   bz=[wallnormalxdzeta(i,k),wallnormalydzeta(i,k),wallnormalzdzeta(i,k)]
+   x=[wallsxdxi(i,k),wallsydxi(i,k),wallszdxi(i,k)]
+   z=[wallsxdzeta(i,k),wallsydzeta(i,k),wallszdzeta(i,k)]
+   aw(:,i,k)=cross(z,x)
+   cx(:,i,k)=cross(b,x);cz(:,i,k)=cross(b,z)
+   ux(:,i,k)=cross(b,bx);uz(:,i,k)=cross(b,bz)
+   gg(:,i,k)=[sum(b*aw(:,i,k)),sum(b*(cross(bz,x)+cross(z,bx))),sum(b*cross(bz,bx))]
+ enddo
+ enddo
+ do k=1,nz
+ do j=1,ny
+ do i=1,nx
+   q=heta(i,j,k)*h(i,k);qt=heta(i,j,k)*v(i,k)
+   g=gg(1,i,k)+q*(gg(2,i,k)+q*gg(3,i,k))
+   if(linear)then
+     qd=heta(i,j,k)*hd(i,k);qtd=heta(i,j,k)*vd(i,k)
+     gp=gg(2,i,k)+2.d0*q*gg(3,i,k)
+     f(i,j,k)=qd*g
+     bt(i,j,k,2)=-qtd*g-qt*qd*gp
+   else
+     f(i,j,k)=q*(gg(1,i,k)+q*(0.5d0*gg(2,i,k)+q*gg(3,i,k)/3.d0))
+     bt(i,j,k,2)=-qt*g
+   endif
+ enddo
+ enddo
+ enddo
+ call sf_metric_grad(vol,f,2,-1,2,nx,ny,nz,o)
+ call sf_metric_finish(vol,-1,nx,ny,nz,o)
+ call sf_metric_finish(bt(:,:,:,2),-1,nx,ny,nz,o)
+ call sf_metric_grad(vt,bt(:,:,:,2),2,-1,2,nx,ny,nz,o)
+ vt(1:nx,:,1:nz)=-vt(1:nx,:,1:nz)
+ call sf_metric_finish(vt,-1,nx,ny,nz,o)
+ do l=1,3
+   m=slot(l)
+   tx=0.d0;tz=0.d0
+   do k=1,nz
+   do j=1,ny
+   do i=1,nx
+     q=heta(i,j,k)*h(i,k)
+     if(linear)then
+       qd=heta(i,j,k)*hd(i,k)
+       px(i,j,k)=qd*(cx(l,i,k)+q*ux(l,i,k))
+       pz(i,j,k)=qd*(cz(l,i,k)+q*uz(l,i,k))
+     else
+       px(i,j,k)=q*(cx(l,i,k)+0.5d0*q*ux(l,i,k))
+       pz(i,j,k)=q*(cz(l,i,k)+0.5d0*q*uz(l,i,k))
+     endif
+   enddo
+   enddo
+   do i=1,nx
+     q=h(i,k);qt=v(i,k)
+     if(linear)then
+       tx(i,k)=vd(i,k)*(cx(l,i,k)+q*ux(l,i,k))+qt*hd(i,k)*ux(l,i,k)
+       tz(i,k)=vd(i,k)*(cz(l,i,k)+q*uz(l,i,k))+qt*hd(i,k)*uz(l,i,k)
+     else
+       tx(i,k)=qt*(cx(l,i,k)+q*ux(l,i,k))
+       tz(i,k)=qt*(cz(l,i,k)+q*uz(l,i,k))
+     endif
+   enddo
+   enddo
+   call sf_metric_grad(a(:,:,:,1,l),pz,2,1,2,nx,ny,nz,o)
+   call sf_metric_grad(a(:,:,:,3,l),px,2,-1,2,nx,ny,nz,o)
+   a(1:nx,:,1:nz,3,l)=-a(1:nx,:,1:nz,3,l)
+   call sf_metric_grad(a(:,:,:,2,l),px,3,-1,2,nx,ny,nz,o)
+   call sf_metric_grad(r,pz,1,1,2,nx,ny,nz,o)
+   call sf_halo_surface(tx,nx,nz,o,-1)
+   call sf_halo_surface(tz,nx,nz,o,1)
+   call sf_surf_z(rz,tx,nx,nz,o)
+   call sf_surf_x(rx,tz,nx,nz,o)
+ if(split)then
+  ! Keep the original one-sided outlet closure in both operators.
+  do k=1,nz
+   do i=1,nx-merge(3,0,npx==npx0-1)
+    do ib=-3,3
+     if(ib==0)cycle
+     ip=i+ib
+     wc=CO_FD_Center(ib)*(cpair(i,k,l,:)-cpair(ip,k,l,:))
+     rx(i,k)=rx(i,k)+dot_product(wc,t(ip,k,:)-t(i,k,:))
+     do j=1,ny
+      r(i,j,k)=r(i,j,k)+dot_product(wc,s(ip,j,k,:)-s(i,j,k,:))
+     enddo
+    enddo
+   enddo
+  enddo
+ endif
+   do k=1,nz
+     at(1:nx,ny,k,m)=rz(1:nx,k)-rx(1:nx,k)
+     do j=1,ny
+       a(1:nx,j,k,2,l)=a(1:nx,j,k,2,l)-r(1:nx,j,k)
+       if(.not.linear)a(1:nx,j,k,2,l)=a(1:nx,j,k,2,l)+aw(l,:,k)
+     enddo
+   enddo
+   do d=1,3
+     call sf_metric_finish(a(:,:,:,d,l),merge(1,-1,d==1),nx,ny,nz,o)
+   enddo
+   call sf_metric_finish(at(:,:,:,m),-1,nx,ny,nz,o)
+ enddo
+contains
+ pure function cross(u,w)result(y)
+ real(8),intent(in)::u(3),w(3)
+ real(8) y(3)
+ y=[u(2)*w(3)-u(3)*w(2),u(3)*w(1)-u(1)*w(3),u(1)*w(2)-u(2)*w(1)]
+ end function
+end subroutine
+
+! Speed s = -eta_t/|grad eta| = scale*V. Its derivative is
+! scale*H_tt + bias. Retain the area variation even when H_tt=0.
+subroutine sf_ray_speed(nx,ny,nz,o,h,v,hd,vd,linear,a,at,ad,atd,gg,scale,bias,ds,db)
+ implicit none
+ integer,intent(in)::nx,ny,nz,o
+ logical,intent(in)::linear
+ real(8),dimension(1-o:nx+o,1-o:nz+o),intent(in)::h,v,hd,vd
+ real(8),dimension(1-o:nx+o,ny,1-o:nz+o,3,3),intent(in)::a,ad
+ real(8),dimension(1-o:nx+o,ny,1-o:nz+o,5),intent(in)::at,atd
+ real(8),intent(in)::gg(3,nx,nz)
+ real(8),dimension(nx,nz),intent(out)::scale,bias,ds,db
+ integer i,k
+ real(8) c(3),ct(3),cd(3),ctd(3),g,p,q,u,ar,t,r,td,inv
+ do k=1,nz
+ do i=1,nx
+   c=a(i,ny,k,2,:);ct=at(i,ny,k,[2,4,5])
+   q=h(i,k);u=v(i,k)
+   g=gg(1,i,k)+q*(gg(2,i,k)+q*gg(3,i,k))
+   p=gg(2,i,k)+2.d0*q*gg(3,i,k)
+   ar=sum(c*c);inv=sign(1.d0,g)/sqrt(ar)
+   t=sum(c*ct)/ar
+   scale(i,k)=g*inv
+   bias(i,k)=u*(u*p*inv-scale(i,k)*t)
+   if(linear)then
+     cd=ad(i,ny,k,2,:);ctd=atd(i,ny,k,[2,4,5])
+     r=sum(c*cd)/ar
+     td=(sum(cd*ct)+sum(c*ctd))/ar-2.d0*r*t
+     ds(i,k)=p*hd(i,k)*inv-scale(i,k)*r
+     db(i,k)=inv*(2.d0*u*vd(i,k)*p+u*u*(2.d0*gg(3,i,k)*hd(i,k)-p*r)) &
+       -(vd(i,k)*scale(i,k)+u*ds(i,k))*t-u*scale(i,k)*td
+   endif
+ enddo
+ enddo
+end subroutine
+
+! A centered product derivative avoids differentiating the radius times
+! a shock perturbation as a single interpolant at the staggered pole.
+! For C=B x W_z or B x B_z and S=q or q^2/2 respectively,
+! delta = C Dx S + S Dx C - Dx(C S)
+!       = sum_p D_ip (C_i-C_p)(S_p-S_i).
+! The time derivative uses the same formula at eta=1.  The physical
+! Cartesian components and the two scalars are even across the pole.
+subroutine sf_pair_fields(nx,ny,nz,o,h,v,hd,vd,linear,flux,c,s,t)
+use SF_CFD_Global,only:WallSXdzeta,WallSYdzeta,WallSZdzeta,WallNormalX,WallNormalY,WallNormalZ, &
+                       WallNormalXdzeta,WallNormalYdzeta,WallNormalZdzeta,heta
+implicit none
+integer,intent(in)::nx,ny,nz,o
+logical,intent(in)::linear,flux
+real(8),dimension(1-o:nx+o,1-o:nz+o),intent(in)::h,v,hd,vd
+real(8),intent(out)::c(1-o:nx+o,1-o:nz+o,3,2),s(1-o:nx+o,ny,1-o:nz+o,2),t(1-o:nx+o,1-o:nz+o,2)
+real(8) b(3),z(3),bz(3),q,qd,tmp(1-o:nx+o,ny,1-o:nz+o)
+integer i,j,k,l,m
+c=0.d0;s=0.d0;t=0.d0
+do k=1,nz
+ do i=1,nx
+  b=[wallnormalx(i,k),wallnormaly(i,k),wallnormalz(i,k)]
+  z=[wallsxdzeta(i,k),wallsydzeta(i,k),wallszdzeta(i,k)]
+  bz=[wallnormalxdzeta(i,k),wallnormalydzeta(i,k),wallnormalzdzeta(i,k)]
+  c(i,k,:,1)=cross(b,z)
+  c(i,k,:,2)=cross(b,bz)
+  if(linear)then
+   t(i,k,:)=[vd(i,k),vd(i,k)*h(i,k)+v(i,k)*hd(i,k)]
+  else
+   t(i,k,:)=[v(i,k),v(i,k)*h(i,k)]
+  endif
+ enddo
+ do j=1,ny
+  do i=1,nx
+   q=heta(i,j,k)*h(i,k)
+   if(linear)then
+    qd=heta(i,j,k)*hd(i,k)
+    s(i,j,k,:)=[qd,qd*q]
+   else
+    s(i,j,k,:)=[q,0.5d0*q*q]
+   endif
+  enddo
+ enddo
+enddo
+do m=1,2
+ do l=1,3
+  call sf_halo_surface(c(:,:,l,m),nx,nz,o,1)
+ enddo
+ if(flux)then
+  call sf_metric_grad(tmp,s(:,:,:,m),2,1,2,nx,ny,nz,o)
+  s(1:nx,:,1:nz,m)=tmp(1:nx,:,1:nz)
+ else
+  call sf_halo_surface(t(:,:,m),nx,nz,o,1)
+ endif
+ call sf_halo_x_scalar(s(:,:,:,m),nx,ny,nz,o,1)
+enddo
+contains
+pure function cross(a,w)result(y)
+real(8),intent(in)::a(3),w(3)
+real(8) y(3)
+y=[a(2)*w(3)-a(3)*w(2),a(3)*w(1)-a(1)*w(3),a(1)*w(2)-a(2)*w(1)]
+end function
+end subroutine sf_pair_fields
+
+! A_eta loses delta. Add D_eta delta in the xi flux with the same
+! symmetric two-point coefficients. A constant Cartesian flux thus
+! tests the spatial metric identity of the actual divergence.
+subroutine sf_ray_flux_split(nx,ny,nz,o,h,hd,linear,fx,fy,fz,div)
+use MPI_Global,only:npx,npx0
+use FD5_Order,only:CO_FD_Center
+use SF_CFD_Global,only:Select_Scheme,ModelType
+implicit none
+integer,intent(in)::nx,ny,nz,o
+logical,intent(in)::linear
+real(8),dimension(1-o:nx+o,1-o:nz+o),intent(in)::h,hd
+real(8),dimension(5,1-o:nx+o,ny,1-o:nz+o),intent(inout)::fx,fy,fz,div
+real(8) c(1-o:nx+o,1-o:nz+o,3,2),s(1-o:nx+o,ny,1-o:nz+o,2),t(1-o:nx+o,1-o:nz+o,2)
+real(8) w(3),d1(3),d2(3)
+integer i,k,j,b,p
+if((ModelType/=2.and.ModelType/=4).or.Select_Scheme/=5)return
+call sf_pair_fields(nx,ny,nz,o,h,h,hd,hd,linear,.true.,c,s,t)
+call sf_halo_x_vector(fx,nx,ny,nz,o,1)
+call sf_halo_x_vector(fy,nx,ny,nz,o,1)
+call sf_halo_x_vector(fz,nx,ny,nz,o,1)
+do k=1,nz
+ do i=1,nx-merge(3,0,npx==npx0-1)
+  do b=-3,3
+   if(b==0)cycle
+   p=i+b
+   d1=0.5d0*CO_FD_Center(b)*(c(i,k,:,1)-c(p,k,:,1))
+   d2=0.5d0*CO_FD_Center(b)*(c(i,k,:,2)-c(p,k,:,2))
+   do j=1,ny
+    w=d1*(s(p,j,k,1)-s(i,j,k,1))+d2*(s(p,j,k,2)-s(i,j,k,2))
+    div(:,i,j,k)=div(:,i,j,k)+w(1)*(fx(:,i,j,k)+fx(:,p,j,k)) &
+                  +w(2)*(fy(:,i,j,k)+fy(:,p,j,k))+w(3)*(fz(:,i,j,k)+fz(:,p,j,k))
+   enddo
+  enddo
+ enddo
+enddo
+end subroutine sf_ray_flux_split
+

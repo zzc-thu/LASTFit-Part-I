@@ -39,7 +39,11 @@ subroutine sf_project_given_normal(q,sv,snx,sny,snz,wnx,wny,wnz, &
  j=ny
  do k=1,nz
  do i=1,nx
+    if(model==2.or.model==4)then
+   vn=sv(i,k)
+    else
    vn=sv(i,k)*(wnx(i,k)*snx(i,k)+wny(i,k)*sny(i,k)+wnz(i,k)*snz(i,k))
+    endif
    delta=uf(i,j,k)*snx(i,k)+vf(i,j,k)*sny(i,k)+wf(i,j,k)*snz(i,k)-vn
    mn2=delta**2*rf(i,j,k)/(gamma*pf(i,j,k))
    du=2.d0*delta/(gamma+1.d0)*(1.d0/mn2-1.d0)

@@ -87,7 +87,7 @@ accepted_lf_alpha=0.d0
  force(:,ny,:,1)=rho_free(:,ny,:);force(:,ny,:,2)=u_free(:,ny,:);force(:,ny,:,3)=v_free(:,ny,:)
  force(:,ny,:,4)=w_free(:,ny,:);force(:,ny,:,5)=p_free(:,ny,:)
  endif
- call sf_project_given_normal(ucons0,shockv,shocknormalx,shocknormaly,shocknormalz, &
+ call sf_project_given_normal(ucons0,merge(shockvn,shockv,modeltype==2.or.modeltype==4),shocknormalx,shocknormaly,shocknormalz, &
    wallnormalx,wallnormaly,wallnormalz,force(:,:,:,1),force(:,:,:,2),force(:,:,:,3),force(:,:,:,4),force(:,:,:,5), &
    nx_local,ny,nz_local,overlap,gamma,mach_ref,twall,ModelType,npx,npx0,Select_Scheme)
  call sf_halo_vector(ucons0,nx_local,ny,nz_local,overlap,1)

@@ -130,6 +130,9 @@ logical,intent(in)::publish,geometry_ready,surfaces_ready
     real(8)::tempax,tempay,tempaz
     real(8)::cs_xi,cs_eta,cs_zeta,sigma_xi,sigma_eta,sigma_zeta
     real(8)::local_temp,div_vel,tauxx,tauyy,tauzz,tauxy,tauxz,tauyz
+    real(8)::ray_g(3,nx_local,nz_local)
+    real(8),dimension(nx_local,nz_local)::rs,rb,rsd,rbd
+    integer ray_d
     real(8)::locrho,locu,locv,locw,locp,locc,locuns,lam5,sum_l5_u,sum_l5_fg,fg,sum_l5_fg_f,fg_f
 
     
@@ -168,7 +171,7 @@ endif
 
 
     
-if(geometry_ready)then
+if(geometry_ready.and.model/=2.and.model/=4)then
     jaco=g_jaco
     invjacodt=g_invjacodt
     dxidx=g_dxidx
@@ -223,8 +226,22 @@ else
     enddo
     enddo
     enddo
+    if(model==2.or.model==4)then
+    call sf_ray_geometry(nx_local,ny_local,nz_local,overlap,shockh,shockv,shockh,shockv,.false., &
+      gcl_a,gcl_at,gcl_vol,gcl_vt,gcl_b,ray_g)
+    call sf_ray_speed(nx_local,ny_local,nz_local,overlap,shockh,shockv,shockh,shockv,.false., &
+      gcl_a,gcl_at,gcl_a,gcl_at,ray_g,rs,rb,rsd,rbd)
+    if(publish)then
+    do ray_d=1,3
+      call sf_metric_grad(gcl_dr(:,:,:,1,ray_d),x_grid,ray_d,1,1,nx_local,ny_local,nz_local,overlap)
+      call sf_metric_grad(gcl_dr(:,:,:,2,ray_d),y_grid,ray_d,1,1,nx_local,ny_local,nz_local,overlap)
+      call sf_metric_grad(gcl_dr(:,:,:,3,ray_d),z_grid,ray_d,1,1,nx_local,ny_local,nz_local,overlap)
+    enddo
+    endif
+    else
     call sf_gcl_geometry_stage(x_grid,y_grid,z_grid,gcl_w(:,:,:,1),gcl_w(:,:,:,2),gcl_w(:,:,:,3), nx_local,ny_local, &
       & nz_local,overlap,gcl_a,gcl_at,gcl_vol,gcl_vt,gcl_b,gcl_dr,publish,model==1,thin_rhs)
+    endif
     if(.not.thin_rhs)then
     jaco=1.d0/gcl_vol
     invjacodt=gcl_vt
@@ -282,6 +299,7 @@ else
         detadx(i,j,k)=jaco(i,j,k)*gcl_a(i,j,k,2,1)
         detady(i,j,k)=jaco(i,j,k)*gcl_a(i,j,k,2,2)
         detadz(i,j,k)=jaco(i,j,k)*gcl_a(i,j,k,2,3)
+        detadt(i,j,k)=jaco(i,j,k)*gcl_b(i,j,k,2)
         nablaeta(i,j,k)=sqrt(detadx(i,j,k)**2+detady(i,j,k)**2+detadz(i,j,k)**2)
       enddo
       enddo
@@ -295,7 +313,11 @@ else
       shockxtau(i,k)=wallnormalx(i,k)*shockv(i,k)
       shockytau(i,k)=wallnormaly(i,k)*shockv(i,k)
       shockztau(i,k)=wallnormalz(i,k)*shockv(i,k)
+    if(model==2.or.model==4)then
+      shockvn(i,k)=-detadt(i,j,k)/nablaeta(i,j,k)
+    else
       shockvn(i,k)=shocknormalx(i,k)*shockxtau(i,k)+shocknormaly(i,k)*shockytau(i,k)+shocknormalz(i,k)*shockztau(i,k)
+    endif
       gcl_dot=shocknormalx(i,k)*gcl_at(i,j,k,2)+shocknormaly(i,k)*gcl_at(i,j,k,4)+shocknormalz(i,k)*gcl_at(i,j,k,5)
       ax_tau(i,k)=jaco(i,j,k)*(gcl_at(i,j,k,2)-shocknormalx(i,k)*gcl_dot)/nablaeta(i,j,k)
       ay_tau(i,k)=jaco(i,j,k)*(gcl_at(i,j,k,4)-shocknormaly(i,k)*gcl_dot)/nablaeta(i,j,k)
@@ -319,7 +341,7 @@ else
     end associate
     end block
 endif
-    call sf_project_given_normal(ucons0,shockv,shocknormalx,shocknormaly,shocknormalz, &
+    call sf_project_given_normal(ucons0,merge(shockvn,shockv,model==2.or.model==4),shocknormalx,shocknormaly,shocknormalz, &
       wallnormalx,wallnormaly,wallnormalz,rho_free,u_free,v_free,w_free,p_free, &
       nx_local,ny_local,nz_local,overlap,gamma,mach_ref,twall,model,px,pxcount,scheme)
     call sf_halo_vector(ucons0,nx_local,ny_local,nz_local,overlap,1)
@@ -542,6 +564,7 @@ endif
       ! Keep the six-term inviscid sum in its original order before recycling.
       nullify(gmdeta, hpdzeta, hmdzeta)
     endif
+    if(model==2.or.model==4)call sf_ray_flux_split(nx_local,ny_local,nz_local,overlap,shockh,shockh,.false.,invf,invg,invh,invflux)
     call move_alloc(fpdxi, visfhat)
     call move_alloc(fmdxi, visghat)
     call move_alloc(gpdeta, vishhat)
@@ -841,6 +864,9 @@ endif
       sum_l5_fg_f = sum_l5_fg_f + l5(l) * fg_f;
     enddo
 
+    if(model==2.or.model==4)then
+      shockac(i,k)=((sum_l5_fg-sum_l5_fg_f)/sum_l5_u-rb(i,k))/rs(i,k)
+    else
     shockac(i,k) = sum_l5_fg/sum_l5_u - (ax_tau(i,k) * shockxtau(i,k) &
                                      &+  ay_tau(i,k) * shockytau(i,k) &
                                      &+  az_tau(i,k) * shockztau(i,k))&
@@ -849,6 +875,7 @@ endif
     shockac(i,k) = shockac(i,k)/( wallnormalx(i,k) * shocknormalx(i,k) &
                                &+ wallnormaly(i,k) * shocknormaly(i,k) &
                                &+ wallnormalz(i,k) * shocknormalz(i,k));
+    endif
    enddo
   enddo
 
@@ -1448,7 +1475,7 @@ allocate(az_tau(1-overlap:nx_local+overlap,1-overlap:nz_local+overlap))
     deallocate(dzdzeta)
 
     diag(1)=minval(jaco(1:nx_local,:,1:nz_local))
-    call sf_project_given_normal(ucons0,shockv,shocknormalx,shocknormaly,shocknormalz, &
+    call sf_project_given_normal(ucons0,merge(shockvn,shockv,model==2.or.model==4),shocknormalx,shocknormaly,shocknormalz, &
       wallnormalx,wallnormaly,wallnormalz,rho_free,u_free,v_free,w_free,p_free, &
       nx_local,ny_local,nz_local,overlap,gamma,mach_ref,twall,model,px,pxcount,scheme)
     call sf_halo_vector(ucons0,nx_local,ny_local,nz_local,overlap,1)
