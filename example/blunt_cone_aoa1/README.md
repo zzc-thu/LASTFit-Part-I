@@ -54,19 +54,14 @@ and Prandtl number 0.72. The wall ratio 3.72152 matches the rounded wall
 temperature in the VTS. The mesh settings reproduce the spherical segment.
 The solver, CFL and output intervals were selected for this restart test.
 
-[reconstruct.py](reconstruct.py) checks the four source hashes and recovers
-conserved variables from density, Cartesian velocity and pressure. It fits a
-shock height along each of 1200 rays using all 101 rounded coordinates.
-The pressure and velocity jumps at the shock give an estimate of its speed
-along each ray. The writer rebuilds the halo layers and creates little-endian
-Float64 Fortran sequential records with four-byte record markers. The solver
-recomputes temperatures and mesh geometry when reading the physical state.
-
-To regenerate a separate copy, run `python reconstruct.py --audit` in this
-directory with Python 3 and NumPy. The script writes to `restart_rebuilt/`
-and refuses to overwrite existing records. Floating-point libraries can
-change the last bits of regenerated values. The provided checksums cover
-the distributed files.
+The [restart files](restart/) are ready to use. We recovered the conserved
+variables from density, Cartesian velocity and pressure in the four VTS
+pieces. For each of the 1200 rays, we fitted the shock height using all
+101 rounded coordinates and estimated the shock speed from the pressure
+and velocity jumps. We rebuilt the halo layers and stored the results as
+little-endian Float64 Fortran sequential records with four-byte record
+markers. The solver recomputes temperatures and mesh geometry when it
+reads the physical state.
 
 ## Verification
 
