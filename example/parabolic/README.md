@@ -7,9 +7,9 @@
 [LNS](LNS/Config.cfg) and [UnSF](UnSF/Config.cfg) start from the same
 16 [steady flow and shock pairs](baseflow/restart/). Both continuation
 flags are zero. Each run skips 11 complete forcing periods and samples
-the twelfth over `[11, 12)` at 32 phases. The first and last sampled
-steps are 880000 and 957500, with a stride of 2500. The next period's
-first phase is excluded.
+periods 12–14 over [11, 14) at 32 equally spaced phases per period.
+The 96 samples run from step 880000 to 1117500 with a stride of 2500.
+The step limit is 1120000. The first phase of period 15 is excluded.
 
 ## Run from the steady flow
 
@@ -45,9 +45,13 @@ phases and wall-normal positions.
 
 ## Perturbation snapshots
 
-The [UnSF field at step 957500](UnSF/output/snapshot/Pert_Result_Step_0000957500.pvts)
-is the last sample in the paper's window (11.96875 periods). The
-[LNS field at step 1117500](LNS/output/snapshot/LNSResults_Step_0001117500.pvts)
-shows the same phase two periods later. Open either PVTS file with its
-16 VTS pieces in the same directory. Use the full sampled period from
-a new run to compute the first harmonic.
+The [UnSF field](UnSF/output/snapshot/Pert_Result_Step_0001117500.pvts)
+and [LNS field](LNS/output/snapshot/LNSResults_Step_0001117500.pvts)
+both show the last sample at step 1117500 (13.96875 forcing periods).
+Open each PVTS file with its 16 VTS pieces in the same directory.
+
+The archived fields come from runs resumed before the sampling window.
+The configurations here start from the steady flow. To recover the first
+harmonic, use all 96 samples from each run. With j running from 0 to 95
+in time order, sum q[j] exp(−2πi j/32) and multiply by 2/96. Take the
+magnitude only after combining the complex coefficients.

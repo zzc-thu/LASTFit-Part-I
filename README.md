@@ -129,7 +129,7 @@ The [example catalogue](example/README.md) describes the input files, data forma
 | Case | Grid | MPI layout | What you can do |
 | --- | --- | --- | --- |
 | [Circular cylinder](example/circular_cylinder/README.md) | 101 × 61 × 20 | 8 × 1 | Restart the steady calculation and inspect the fitted bow shock at Mach 5.73. |
-| [Parabolic leading edge](example/parabolic/README.md) | 181 × 97 × 8 | 16 × 1 | Run LNS and UnSF from the shared steady state and sample the twelfth period. |
+| [Parabolic leading edge](example/parabolic/README.md) | 181 × 97 × 8 | 16 × 1 | Run LNS and UnSF from the shared steady state and sample periods 12–14. |
 | [Blunt cone at 1° incidence](example/blunt_cone_aoa1/README.md) | 30 × 101 × 40 | 2 × 2 | Inspect the archived Mach 6 nose field or run a short steady test from reconstructed flow and shock records. |
 | [HIFiRE-5 elliptic cone](example/hifire5/README.md) | 160 × 151 × 160 | 12 × 16 | Run E2, E3 and E4 UnSF and E4 LNS from the shared steady state. |
 
@@ -149,7 +149,7 @@ Open a `.pvts` file in ParaView and select **Apply**. Keep its `.vts` pieces in 
 
 - **Cylinder** — open [Result_275000.pvts](example/circular_cylinder/output/Result_275000.pvts) to view the solution or [Grid_275000.pvts](example/circular_cylinder/grid/Grid_275000.pvts) to view the fitted grid.
 - **Blunt cone** — open [Result_00000240.pvts](example/blunt_cone_aoa1/output/Result_00000240.pvts). Its stored dimensions of 31 × 101 × 41 include a polar ghost layer and a repeated azimuthal plane. [Nose.pvts](example/blunt_cone_aoa1/grid/Nose.pvts) gives the physical grid.
-- **Parabolic leading edge** — open the [LNS snapshot](example/parabolic/LNS/output/snapshot/LNSResults_Step_0001117500.pvts) or the [UnSF snapshot](example/parabolic/UnSF/output/snapshot/Pert_Result_Step_0000957500.pvts). They show the same phase two periods apart.
+- **Parabolic leading edge** — open the [LNS snapshot](example/parabolic/LNS/output/snapshot/LNSResults_Step_0001117500.pvts) or the [UnSF snapshot](example/parabolic/UnSF/output/snapshot/Pert_Result_Step_0001117500.pvts). Both show the final sample at t/T_f = 13.96875.
 - **HIFiRE-5** — see the [four perturbation snapshots](example/hifire5/README.md#perturbation-snapshots) for their exact steps. Only E2 UnSF coincides with the last sample of the paper's HIFiRE-5 windows.
 
 ### HIFiRE-5 pressure spectra
