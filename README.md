@@ -33,7 +33,7 @@ From the repository root, use GNU Make, an MPI Fortran wrapper configured
 for gfortran, and the LP64 LAPACK and BLAS development libraries.
 
 ~~~bash
-make -j4
+make -j2
 ~~~
 
 The executable is `./LastFit`. Use `make clean` before changing compilers or
@@ -42,6 +42,13 @@ free-form source lines. For production cases, set an adequate stack limit
 (for example, `ulimit -s unlimited` where allowed). The archived binary
 input uses little-endian data and four-byte record markers for sequential
 unformatted files.
+
+**GNU/Linux verification.** A clean build on x86-64 Linux with GNU Fortran
+15.2.0, Open MPI 5.0.10 and LP64 LAPACK/BLAS compiled and linked all 35
+Fortran sources. Two-rank checks covered all ten example configurations
+and the GMRES solver. On a reduced grid with four ranks, uninterrupted
+and restarted runs produced byte-identical flow and shock checkpoints.
+These checks do not include a full 192-rank HIFiRE-5 run.
 
 See the [E2 run guide](example/hifire5/README.md#rerun-e2-unsf) to start
 the 192-rank calculation from the supplied steady flow and fitted shock.
@@ -123,6 +130,12 @@ Select the steady time-marching method with `Select_Kind_Solver`.
 For GMRES, omit `Select_Kind_Precon_Solver` or set it to `0`. For DPLUR on a polar grid, use an even number of azimuthal points so that each point has an opposite partner.
 
 ## Examples
+
+Use the [case index](example/README.md) to find the inputs and MPI layouts.
+To view a field in ParaView, keep each `.pvts` file with all its `.vts`
+pieces. To recover a harmonic response, run the corresponding configuration
+and use the sampling window in the case guide. A single snapshot does not
+contain a time history.
 
 The [example catalogue](example/README.md) describes the input files, data formats, and provenance of each case. Grid sizes below count physical points.
 

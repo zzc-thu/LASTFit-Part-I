@@ -20,14 +20,13 @@ excludes the right endpoint. The repository includes one instantaneous
 field per case. It omits the time series and transient checkpoints.
 All four configurations start at time zero from the supplied steady
 flow and fitted shock. Both transient continuation flags are zero.
-LNS and UnSF use pointwise Lax–Friedrichs speeds in this case.
 The E4 time steps differ, so compare phases at equal physical times.
 
 ## Perturbation snapshots
 
 Open the PVTS file with all 192 VTS pieces in the same directory. Each
-link points to the last complete three-dimensional field available in
-the local archive. All four fields show phase 31/32 of a forcing period.
+link points to the last complete three-dimensional field archived for
+that case. All four fields show phase 31/32 of a forcing period.
 
 | Case | PVTS by step | Time in periods | Relative to the last sample in the paper |
 |---|---:|---:|---|
