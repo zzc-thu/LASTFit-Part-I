@@ -1,0 +1,78 @@
+# HIFiRE-5 acoustic response
+
+[Case index](../README.md) · [Base flow](baseflow/) · [Checksums](SHA256SUMS)
+
+The production grid has 160 × 151 × 160 points and 12 × 16 MPI ranks.
+The four calculations used byte-identical steady flow and shock files.
+[baseflow/restart](baseflow/restart/) contains all 192 pairs, grouped by rank.
+The base-flow configuration describes the steady setup. The steady input
+actually used for the acoustic runs is the archived binary state.
+
+| Configuration | Incident amplitude | Window (periods) | First and last sampled steps | Stride |
+|---|---:|---:|---:|---:|
+| [E4_LNS](E4_LNS/Config.cfg) | 0.0005 | [15, 18) | 436800–523250 | 910 |
+| [E4_UnSF](E4_UnSF/Config.cfg) | 0.0005 | [15, 18) | 218400–261625 | 455 |
+| [E3_UnSF](E3_UnSF/Config.cfg) | 0.005 | [12, 15) | 174720–217945 | 455 |
+| [E2_UnSF](E2_UnSF/Config.cfg) | 0.05 | [7, 10) | 203840–290290 | 910 |
+
+The table describes the sampling windows used in the paper. Each window
+excludes the right endpoint. The repository provides the inputs for these
+cases. The sampled time series and transient checkpoints are not included.
+All four configurations start at time zero from the supplied steady
+flow and fitted shock. Both transient continuation flags are zero.
+LNS and UnSF use pointwise Lax–Friedrichs speeds in this case.
+The E4 time steps differ, so compare phases at equal physical times.
+
+## Compute pressure amplitudes from a run
+
+For each station, extract wall pressure at 32 equally spaced phases per
+period over three complete periods. Check the actual sampling window in
+`phase_progress.log`. Apply a periodic Blackman window to the 96 samples.
+Use bins 3, 6 and 9 of the unnormalized discrete Fourier transform for
+the first three harmonics, counting the mean as bin 0. Multiply the
+magnitude of each coefficient by two and divide by the sum of the
+window weights.
+
+## Rerun E2 UnSF
+
+Build `LastFit` first. Run the following Bash commands from the repository
+root with 192 MPI ranks available. Allow at least 30 GB for steady files,
+96 distributed VTK frames and checkpoints. Use a new run directory.
+
+Change `variant` to `E3_UnSF`, `E4_UnSF` or `E4_LNS` to run the other cases.
+Use `baseflow` only to continue the steady solution in a separate directory.
+
+~~~bash
+(
+  set -euo pipefail
+  case_dir="$PWD/example/hifire5"
+  variant=E2_UnSF
+  (cd "$case_dir" && sha256sum -c --quiet SHA256SUMS)
+  run_dir=$(mktemp -d "$PWD/$variant.XXXXXXXX")
+  echo "Run directory: $run_dir"
+  mkdir -p "$run_dir"/{INIT,CheckFiles,JACO,RESU,RESU_STEADY,LNSResults,Pert}
+  cp "$case_dir/$variant/Config.cfg" "$run_dir/"
+  for f in "$case_dir"/baseflow/restart/ranks_*.zip
+  do
+    unzip -q -n "$f" -d "$run_dir/RESU_STEADY"
+  done
+  cd "$run_dir"
+  ulimit -s unlimited
+  export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+  export LASTFIT_CHECKPOINT_ONLY=0
+  mpirun -np 192 ../LastFit > solver.log 2>&1
+)
+~~~
+
+In E2 UnSF, `Phase_Reference_Outlet` enables the incoming acoustic
+characteristic correction at subsonic outflow. It uses the steady outlet
+as the reference at each RK4 stage. Other cases use the default value of false.
+
+Check `phase_progress.log` for `PHASE_FIXED_START`, the cycle changes
+(`PHASE_PERIODIC_CHECK`), 96 `PHASE_OBSERVATION` records and `PHASE_COMPLETE`.
+The fixed schedule is independent of the periodicity check.
+
+To resume an interruption, keep the steady input, transient checkpoints,
+previous output frames and log together. Use the same decomposition,
+time step, outlet treatment and window. Set `IF_Continue_Calculate = 1`
+for UnSF or `IF_Continue_LNS = 1` for LNS in the working copy.

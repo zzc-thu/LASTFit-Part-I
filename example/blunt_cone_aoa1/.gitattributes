@@ -1,0 +1,7 @@
+Config.cfg text eol=lf
+*.py text eol=lf
+*.pvts text eol=lf
+*.vts -text
+*.shksfg -text
+*.flowsfg -text
+SHA256SUMS text eol=lf

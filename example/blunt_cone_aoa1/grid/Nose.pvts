@@ -1,0 +1,6 @@
+<VTKFile type="PStructuredGrid" version="1.0" byte_order="LittleEndian" header_type="UInt64">
+<PStructuredGrid WholeExtent="1 30 1 101 1 40" GhostLevel="0">
+<PPointData></PPointData>
+<PPoints><PDataArray type="Float32" NumberOfComponents="3"/></PPoints>
+<Piece Extent="1 30 1 101 1 40 " Source="Nose.vts"/>
+</PStructuredGrid></VTKFile>
