@@ -16,12 +16,29 @@ actually used for the acoustic runs is the archived binary state.
 | [E2_UnSF](E2_UnSF/Config.cfg) | 0.05 | [7, 10) | 203840–290290 | 910 |
 
 The table describes the sampling windows used in the paper. Each window
-excludes the right endpoint. The repository provides the inputs for these
-cases. The sampled time series and transient checkpoints are not included.
+excludes the right endpoint. The repository includes one instantaneous
+field per case. It omits the time series and transient checkpoints.
 All four configurations start at time zero from the supplied steady
 flow and fitted shock. Both transient continuation flags are zero.
 LNS and UnSF use pointwise Lax–Friedrichs speeds in this case.
 The E4 time steps differ, so compare phases at equal physical times.
+
+## Perturbation snapshots
+
+Open the PVTS file with all 192 VTS pieces in the same directory. Each
+link points to the last complete three-dimensional field available in
+the local archive. All four fields show phase 31/32 of a forcing period.
+
+| Case | PVTS by step | Time in periods | Relative to the last sample in the paper |
+|---|---:|---:|---|
+| E4 LNS | [261170](E4_LNS/output/snapshot/LNSResults_Step_0000261170.pvts) | 8.96875 | 9 periods earlier |
+| E4 UnSF | [130585](E4_UnSF/output/snapshot/Pert_Result_Step_0000130585.pvts) | 8.96875 | 9 periods earlier |
+| E3 UnSF | [145145](E3_UnSF/output/snapshot/Pert_Result_Step_0000145145.pvts) | 9.96875 | 5 periods earlier |
+| E2 UnSF | [290290](E2_UnSF/output/snapshot/Pert_Result_Step_0000290290.pvts) | 9.96875 | Last sample |
+
+The E4 fields share the same physical time. Use the sampling windows
+above for quantitative comparisons with the paper. A single field
+cannot reproduce a spectrum.
 
 ## Compute pressure amplitudes from a run
 

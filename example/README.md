@@ -6,10 +6,13 @@
 |---|---|---|---|
 | [Circular cylinder](circular_cylinder/) | [101 × 61 × 20, step 275000](circular_cylinder/output/) | — | — |
 | [Blunt cone at incidence](blunt_cone_aoa1/) | [30 × 101 × 40 nose field](blunt_cone_aoa1/output/) and [reconstructed restart](blunt_cone_aoa1/README.md#run-a-four-rank-steady-restart) | — | — |
-| [Parabolic leading edge](parabolic/) | [181 × 97 × 8](parabolic/baseflow/) | [Instantaneous field](parabolic/LNS/output/snapshot/LNSResults_Step_0001117500.pvts) | [Configuration](parabolic/UnSF/Config.cfg) |
-| [HIFiRE-5](hifire5/) | [160 × 151 × 160](hifire5/baseflow/) | [E-4](hifire5/E4_LNS/Config.cfg) | [E-4](hifire5/E4_UnSF/Config.cfg), [E-3](hifire5/E3_UnSF/Config.cfg), [E-2](hifire5/E2_UnSF/Config.cfg) |
+| [Parabolic leading edge](parabolic/) | [181 × 97 × 8](parabolic/baseflow/) | [Instantaneous field](parabolic/LNS/output/snapshot/LNSResults_Step_0001117500.pvts) | [Instantaneous field](parabolic/UnSF/output/snapshot/Pert_Result_Step_0000957500.pvts) |
+| [HIFiRE-5](hifire5/) | [160 × 151 × 160](hifire5/baseflow/) | [E-4](hifire5/E4_LNS/output/snapshot/LNSResults_Step_0000261170.pvts) | [E-4](hifire5/E4_UnSF/output/snapshot/Pert_Result_Step_0000130585.pvts), [E-3](hifire5/E3_UnSF/output/snapshot/Pert_Result_Step_0000145145.pvts), [E-2](hifire5/E2_UnSF/output/snapshot/Pert_Result_Step_0000290290.pvts) |
 
-The HIFiRE-5 links in the LNS and UnSF columns point to input configurations. The distributed output consists of ParaView fields for the cylinder, blunt cone and parabolic leading edge.
+The LNS and UnSF links open individual PVTS headers. See the
+[parabolic](parabolic/README.md#perturbation-snapshots) and
+[HIFiRE-5](hifire5/README.md#perturbation-snapshots) guides for input
+configurations and the timing of each snapshot relative to the paper.
 
 ## Using the data
 

@@ -43,7 +43,11 @@ Inspect `phase_sampling_from_*.csv` in the output directory for the
 cycle changes and sample steps. Compare the two solutions at matching
 phases and wall-normal positions.
 
-The [archived LNS snapshot](LNS/output/snapshot/LNSResults_Step_0001117500.pvts)
-illustrates a later phase outside this window. Keep the header with all
-16 VTS pieces for visualization. Use the full sampled period from a new
-run to compute the first harmonic.
+## Perturbation snapshots
+
+The [UnSF field at step 957500](UnSF/output/snapshot/Pert_Result_Step_0000957500.pvts)
+is the last sample in the paper's window (11.96875 periods). The
+[LNS field at step 1117500](LNS/output/snapshot/LNSResults_Step_0001117500.pvts)
+shows the same phase two periods later. Open either PVTS file with its
+16 VTS pieces in the same directory. Use the full sampled period from
+a new run to compute the first harmonic.

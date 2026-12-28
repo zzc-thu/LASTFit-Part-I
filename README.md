@@ -149,13 +149,14 @@ Open a `.pvts` file in ParaView and select **Apply**. Keep its `.vts` pieces in 
 
 - **Cylinder** — open [Result_275000.pvts](example/circular_cylinder/output/Result_275000.pvts) to view the solution or [Grid_275000.pvts](example/circular_cylinder/grid/Grid_275000.pvts) to view the fitted grid.
 - **Blunt cone** — open [Result_00000240.pvts](example/blunt_cone_aoa1/output/Result_00000240.pvts). Its stored dimensions of 31 × 101 × 41 include a polar ghost layer and a repeated azimuthal plane. [Nose.pvts](example/blunt_cone_aoa1/grid/Nose.pvts) gives the physical grid.
-- **Parabolic leading edge** — open the [LNS snapshot](example/parabolic/LNS/output/snapshot/LNSResults_Step_0001117500.pvts) for the instantaneous response.
+- **Parabolic leading edge** — open the [LNS snapshot](example/parabolic/LNS/output/snapshot/LNSResults_Step_0001117500.pvts) or the [UnSF snapshot](example/parabolic/UnSF/output/snapshot/Pert_Result_Step_0000957500.pvts). They show the same phase two periods apart.
+- **HIFiRE-5** — see the [four perturbation snapshots](example/hifire5/README.md#perturbation-snapshots) for their exact steps. Only E2 UnSF coincides with the last sample of the paper's HIFiRE-5 windows.
 
 ### HIFiRE-5 pressure spectra
 
 The [HIFiRE-5 guide](example/hifire5/README.md) gives the run settings and
 sampling windows used for the pressure spectra. The repository provides
-the steady restart and configurations. To obtain pressure time series,
+the steady restart, configurations and one snapshot per run. To obtain pressure time series,
 run the solver and extract wall pressure at fixed stations from each frame.
 
 ## Data integrity and scope
