@@ -98,3 +98,62 @@ To resume an interruption, keep the steady input, transient checkpoints,
 previous output frames and log together. Use the same decomposition,
 time step, outlet treatment and window. Set `IF_Continue_Calculate = 1`
 for UnSF or `IF_Continue_LNS = 1` for LNS in the working copy.
+
+## E4 equal-time-step benchmark (Figure 19 and Table 15)
+
+This test measures time to periodic response and the cost of saving one
+cycle. The three-cycle production settings above serve the spectral
+comparison. Use separate, fresh run directories for the timing test.
+
+Run the Bash block above twice, once with `variant=E4_LNS` and once with
+`variant=E4_UnSF`. In each run, insert `vi "$run_dir/Config.cfg"` immediately after the `cp` line. Replace
+these six values in the **run-directory copy** before launching MPI.
+Keep each key in its original namelist.
+
+~~~fortran
+  LNS_dt               = 4.998503309839927e-08,
+  LNS_STEPS_MAX        = 524160,
+  StepsWriteData       = 910,
+  Phase_Start_Period   = -1,
+  Phase_Sample_Periods = 1,
+  Phase_Stable_Matches = 1,
+~~~
+
+Keep `AnalysisType` at 3 for LNS and 2 for UnSF, `Phase_Locked = .true.`
+and both continuation flags at zero. Both solvers use `LNS_dt` and
+`LNS_STEPS_MAX` on this path. Each period has 32 × 910 = 29,120 steps.
+The 18-period limit is a safety cap. Start both runs from the supplied
+steady state with the same executable, 192 MPI ranks (12 × 16), rank
+placement, thread settings and file system. Run them separately with
+field output enabled.
+
+### Read the timers
+
+In `phase_progress.log`, check `PHASE_PERIODIC_CHECK` from cycle 2 onward.
+The monitor compares consecutive 32-sample wall-pressure records at 15
+probes. It triggers when the maximum relative change in Eq. (43) is at
+most 1% and the peak absolute signal reaches at least 0.001 times the
+incident amplitude. Let the monitor determine the first passing cycle.
+Check for `PHASE_SAMPLING_ENABLED`, 32 `PHASE_OBSERVATION` entries and
+`PHASE_COMPLETE`.
+
+For uninterrupted runs, read elapsed seconds including initialization
+from the last value of `PHASE_TIMING_PERIODIC_STABLE` for the first pass.
+For the first and last observation steps, look up `block_mpi_wall_s` in
+`step_timing_from_*_through_*.csv`. These timestamps mark the states
+before field output. Subtract the first timestamp from the last for
+the 31 intervals between 32 frames. The time in `PHASE_OBSERVATION`
+is simulation time. Compute speedup as UnSF elapsed time divided by
+LNS elapsed time for the same interval.
+
+| Interval | Reference steps | LNS (hh:mm:ss) | UnSF (hh:mm:ss) | Speedup |
+|---|---:|---:|---:|---:|
+| Onset to first pass | 0–173810 | 41:01:57 | 76:47:21 | 1.87× |
+| Onset to first field | 0–174720 | 41:14:49 | 77:11:34 | 1.87× |
+| First to 32nd field | 174720–202930 | 06:41:25 | 12:27:39 | 1.86× |
+
+Both reference runs passed at the last phase of cycle 6 and saved the
+first field at the start of cycle 7. Wall times depend on hardware and
+I/O. Figure 19 interpolates the first four LNS periods from their total
+time and adds the sampling interval measured after a restart at six
+periods. A continuous rerun records these intervals directly.
