@@ -1,22 +1,41 @@
-# Blunt cone at 1° incidence
+# Mach 6 blunt cone at 1° incidence
 
-This case covers the spherical nose of a Mach 6 cone with a 5° half-angle.
-It ends at the junction with the straight cone, at s/r_n = 1.48353.
+The spherical nose has 30 streamwise, 101 wall-normal and 40 independent
+azimuthal points. The unit nose radius sets the length scale. The Mach number
+is 6, the Reynolds number is 10,000 and the isothermal wall is at 294 K for a
+free-stream temperature of 79 K. The angle of attack is 1° and the sweep is zero.
 
-## Inspect the archived solution
+## Steady solution
 
-- Open the [original field](output/Result_00000240.pvts) with its four VTS pieces.
-- Open [Nose.pvts](grid/Nose.pvts) for the 30 × 101 × 40 physical grid.
-  Removing the polar ghost row and periodic duplicate preserves the saved
-  Float32 coordinates. The archived 31 × 101 × 41 field covers the
-  spherical nose. The pressure comparison uses 61 interpolated stations
-  over 0.05 ≤ s/r_n ≤ 1.45.
+The eight files in [restart](restart/) are the native double-precision
+flow and shock records from iteration 400,000 of run 2228519. The four ranks
+use a 2 × 2 partition in the streamwise and azimuthal directions. The run used
+unpreconditioned GMRES with a Krylov dimension of 10, at most two cycles and
+a constant CFL of 50. The mean absolute updates reported at this checkpoint
+were 4.94 × 10⁻¹³ for density and 1.04 × 10⁻¹³ for total-energy density.
+The root-mean-square updates were 1.92 × 10⁻¹³ for shock position and
+1.26 × 10⁻¹³ for shock velocity.
+
+Open [the field](output/Result_00400000.pvts) in ParaView with all four VTS
+pieces in the same directory. The coordinates and flow variables come from
+the same checkpoint. The last plane repeats the first to close the periodic
+seam. The [physical grid](grid/Nose.pvts) contains the 40 independent planes.
+Both grids exclude ghost rows.
+
+The arrays `Rho`, `U`, `V`, `W` and `T` use free-stream density, speed
+and temperature as reference values. `P` is scaled by free-stream density
+times speed squared. `P_over_Pinf` equals 50.4 times `P`. For the meridional
+wall pressure, take the first wall-normal layer at zero-based azimuthal
+indices 0 (leeward) and 20 (windward). The surface coordinate is
+`s/r_n = atan2(abs(y), 1 - x)` on these two meridians. Interpolate each
+pressure linearly to 61 evenly spaced points over 0.05 ≤ s/r_n ≤ 1.45
+before subtracting the leeward pressure from the windward pressure.
 
 ## Run a four-rank steady restart
 
-The [configuration](Config.cfg) and [four flow/shock pairs](restart/) are
-reconstructions. Use the archived field above to reproduce the paper's plot.
-The historical input, double-precision state and iteration history are unavailable.
+[Config.cfg](Config.cfg) retains the production settings and reads the
+saved state. The `sed` command below shortens only the working copy to a
+three-iteration restart check. Omit this line for a full continuation.
 
 After [building LASTFit](../../README.md#build-and-run), run these commands
 from the repository root in Bash. Each run uses a separate working directory
@@ -33,45 +52,12 @@ because the solver replaces restart records at output.
   cp ./LastFit "$case_dir/Config.cfg" "$run_dir/"
   cp "$case_dir"/restart/*.{flowsfg,shksfg} "$run_dir/RESU_STEADY/"
   cd "$run_dir"
+  sed -i -E '/^ *TotalTimeSteps /s/10000000,/3,/; /^ *StepsOutputScreen /s/100,/1,/; /^ *StepsWriteData /s/10000,/3,/' Config.cfg
   ulimit -s unlimited
   export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
   mpirun -np 4 ./LastFit
 )
 ```
 
-The steady solver reads `RESU_STEADY/SF_Results00000` through
-`SF_Results00003`, each with both extensions. Keep the 2 × 2 partition.
-The test advances 20 DPLUR iterations at CFL 0.3. It should print
-`Reading flow` and `Reading ShockH and ShockV` before the residuals.
-`STEP_LIMIT` in `convergence.txt` means the test reached the specified
-iteration limit. Check convergence independently for any further computation.
-
-## How the files were reconstructed
-
-The supplied settings use the nominal nose-radius Reynolds number 10000,
-free-stream temperature 79 K, wall temperature 294 K, specific-heat ratio 1.4
-and Prandtl number 0.72. The wall ratio 3.72152 matches the rounded wall
-temperature in the VTS. The mesh settings reproduce the spherical segment.
-The solver, CFL and output intervals were selected for this restart test.
-
-The [restart files](restart/) are ready to use. We recovered the conserved
-variables from density, Cartesian velocity and pressure in the four VTS
-pieces. For each of the 1200 rays, we fitted the shock height using all
-101 rounded coordinates and estimated the shock speed from the pressure
-and velocity jumps. We rebuilt the halo layers and stored the results as
-little-endian Float64 Fortran sequential records with four-byte record
-markers. The solver recomputes temperatures and mesh geometry when it
-reads the physical state.
-
-## Verification
-
-We tested the reconstructed restart files with the solver available at the
-time of reconstruction, before version 0.1.1. The tests used four Intel MPI
-ranks on Windows, Intel Fortran Classic and a 256 MiB executable stack reserve. At zero steps the exported Float32
-density, velocity and pressure matched the archive at all 121200 physical
-points. The largest nondimensional temperature difference was 9.54e-7.
-A 20-step run followed by a two-step restart agreed with a continuous
-22-step run to 2.23e-16 in the physical conserved variables. The maximum
-relative change in wall pressure from the archive after 20 steps was
-4.47e-4 or less. These checks establish short-run restart continuity.
-They do not establish convergence or long-time stability.
+The solver reads both `.flowsfg` and `.shksfg` records for ranks 00000
+through 00003 from `RESU_STEADY`. Keep the original 2 × 2 partition.
