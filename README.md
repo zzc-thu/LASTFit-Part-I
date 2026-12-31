@@ -43,12 +43,15 @@ free-form source lines. For production cases, set an adequate stack limit
 input uses little-endian data and four-byte record markers for sequential
 unformatted files.
 
-**GNU/Linux verification.** A clean build on x86-64 Linux with GNU Fortran
-15.2.0, Open MPI 5.0.10 and LP64 LAPACK/BLAS compiled and linked all 35
-Fortran sources. Two-rank checks covered all ten example configurations
-and the GMRES solver. On a reduced grid with four ranks, uninterrupted
-and restarted runs produced byte-identical flow and shock checkpoints.
-These checks do not include a full 192-rank HIFiRE-5 run.
+**GNU/Linux verification.** A clean build on x86-64 Ubuntu 26.04 LTS
+with GNU Fortran 15.2.0, Open MPI 5.0.10 and LP64 LAPACK/BLAS compiled
+all 35 Fortran sources at `-O2` and linked `LastFit`. On two MPI ranks we
+checked GMRES and used the solver's `Read_Para` routine to read all ten
+unmodified example configurations, including the 30 × 101 × 40 blunt
+cone. Use the rank counts in the [examples table](#examples) for
+the full calculations. On a reduced grid with four ranks, uninterrupted
+and restarted phase-locked runs produced byte-identical flow and shock
+checkpoints.
 
 See the [E2 run guide](example/hifire5/README.md#rerun-e2-unsf) to start
 the 192-rank calculation from the supplied steady flow and fitted shock.
@@ -131,7 +134,7 @@ For GMRES, omit `Select_Kind_Precon_Solver` or set it to `0`. For DPLUR on a pol
 
 ## Examples
 
-Use the [case index](example/README.md) to find the inputs and MPI layouts.
+Use the [examples table](#examples) to find the inputs and MPI layouts.
 To view a field in ParaView, keep each `.pvts` file with all its `.vts`
 pieces. To recover a harmonic response, run the corresponding configuration
 and use the sampling window in the case guide. A single snapshot does not

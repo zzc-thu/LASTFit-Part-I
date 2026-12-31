@@ -20,7 +20,13 @@ excludes the right endpoint. The repository includes one instantaneous
 field per case. It omits the time series and transient checkpoints.
 All four configurations start at time zero from the supplied steady
 flow and fitted shock. Both transient continuation flags are zero.
-The E4 time steps differ, so compare phases at equal physical times.
+
+Both E4 production runs advanced for 18 forcing periods from the onset
+of forcing. For each run, the comparison uses 96 samples at matching
+physical times, from `t/T0 = 15` through `17 + 31/32 = 17.96875` in steps
+of `1/32`. The fixed-window monitor can stop after the last sample,
+one sampling interval before the 18-period step limit. This gives the
+complete three-period record used in the paper.
 
 ## Perturbation snapshots
 
